@@ -1,0 +1,318 @@
+{
+  "original": {
+    "ready_s": 10.06,
+    "memory": {
+      "pids": [
+        19144,
+        19145
+      ],
+      "rss_mb": 3045.4,
+      "phys_footprint_mb": 25899.0
+    },
+    "dflash2_tok_per_cycle": {
+      "n": 9,
+      "min": 3.8,
+      "median": 4.9,
+      "p90": 5.4,
+      "max": 5.9
+    },
+    "step_cost_logs": [
+      "08:36:20 Decode step costs of 1 lane as an earlier start measured them: 1:8:16.40775 2:8:19.573625 3:8:20.742916 8:8:24.405083 9:16:26.723 16:16:30.291",
+      "08:36:22 Decode step costs as an earlier start measured them, checked: a step of 16 rows over 1 lane takes 30.27 27.44 26.91 ms, the table's 30.29 ms"
+    ],
+    "summary": {
+      "sql_fresh": {
+        "n": 3,
+        "pass_count": 3,
+        "pass_rate": 1.0,
+        "decode_med_tps": 196.33,
+        "decode_worst_tps": 151.37,
+        "wall_med_s": 0.894,
+        "wall_worst_s": 1.372,
+        "ttft_vis_med_s": 0.563,
+        "tokens_med": 143
+      },
+      "sql_cached_replay": {
+        "n": 3,
+        "pass_count": 2,
+        "pass_rate": 0.667,
+        "decode_med_tps": 217.21,
+        "decode_worst_tps": 184.85,
+        "wall_med_s": 0.488,
+        "wall_worst_s": 0.917,
+        "ttft_vis_med_s": 0.072,
+        "tokens_med": 104
+      },
+      "exec_python_low_4096_b2800": {
+        "n": 3,
+        "pass_count": 2,
+        "pass_rate": 0.667,
+        "decode_med_tps": 137.53,
+        "decode_worst_tps": 137.08,
+        "wall_med_s": 16.89,
+        "wall_worst_s": 26.67,
+        "ttft_vis_med_s": 10.597,
+        "tokens_med": 2282
+      }
+    },
+    "trials": [
+      {
+        "workload": "sql_fresh",
+        "trial": 1,
+        "task_id": "latest",
+        "passed": true,
+        "wall_s": 1.372,
+        "first_vis_s": 1.175,
+        "completion_tokens": 175,
+        "cached_tokens": 0,
+        "decode_tps": 151.37
+      },
+      {
+        "workload": "sql_cached_replay",
+        "trial": 1,
+        "task_id": "latest",
+        "passed": true,
+        "wall_s": 0.321,
+        "first_vis_s": 0.072,
+        "completion_tokens": 60,
+        "cached_tokens": 64,
+        "decode_tps": 217.21
+      },
+      {
+        "workload": "sql_fresh",
+        "trial": 2,
+        "task_id": "sessions",
+        "passed": true,
+        "wall_s": 0.638,
+        "first_vis_s": 0.209,
+        "completion_tokens": 104,
+        "cached_tokens": 0,
+        "decode_tps": 228.39
+      },
+      {
+        "workload": "sql_cached_replay",
+        "trial": 2,
+        "task_id": "sessions",
+        "passed": true,
+        "wall_s": 0.488,
+        "first_vis_s": 0.061,
+        "completion_tokens": 104,
+        "cached_tokens": 64,
+        "decode_tps": 228.05
+      },
+      {
+        "workload": "sql_fresh",
+        "trial": 3,
+        "task_id": "ties",
+        "passed": true,
+        "wall_s": 0.894,
+        "first_vis_s": 0.563,
+        "completion_tokens": 143,
+        "cached_tokens": 0,
+        "decode_tps": 196.33
+      },
+      {
+        "workload": "sql_cached_replay",
+        "trial": 3,
+        "task_id": "ties",
+        "passed": false,
+        "wall_s": 0.917,
+        "first_vis_s": 0.677,
+        "completion_tokens": 164,
+        "cached_tokens": 64,
+        "decode_tps": 184.85
+      },
+      {
+        "workload": "exec_python_low_4096_b2800",
+        "trial": 1,
+        "task_id": "interval_overload",
+        "passed": false,
+        "wall_s": 16.89,
+        "first_vis_s": 10.597,
+        "completion_tokens": 2282,
+        "reasoning_tokens": 1269,
+        "decode_tps": 137.08
+      },
+      {
+        "workload": "exec_python_low_4096_b2800",
+        "trial": 2,
+        "task_id": "lru_ttl_cache",
+        "passed": true,
+        "wall_s": 11.625,
+        "first_vis_s": 6.4,
+        "completion_tokens": 1970,
+        "reasoning_tokens": 1027,
+        "decode_tps": 174.04
+      },
+      {
+        "workload": "exec_python_low_4096_b2800",
+        "trial": 3,
+        "task_id": "dag_critical_path",
+        "passed": true,
+        "wall_s": 26.67,
+        "first_vis_s": 22.044,
+        "completion_tokens": 3631,
+        "reasoning_tokens": 2811,
+        "decode_tps": 137.53
+      }
+    ]
+  },
+  "auto": {
+    "ready_s": 10.03,
+    "memory": {
+      "pids": [
+        19844,
+        19845
+      ],
+      "rss_mb": 2661.3,
+      "phys_footprint_mb": 25868.0
+    },
+    "dflash2_tok_per_cycle": {
+      "n": 9,
+      "min": 3.6,
+      "median": 4.9,
+      "p90": 5.9,
+      "max": 5.9
+    },
+    "step_cost_logs": [
+      "08:38:45 Decode step costs of 1 lane as an earlier start measured them: 1:8:16.40775 2:8:19.573625 3:8:20.742916 8:8:24.405083 9:16:26.723 16:16:30.291",
+      "08:38:49 Decode step costs as an earlier start measured them, checked: a step of 16 rows over 1 lane takes 43.64 34.54 38.73 ms, the table's 30.29 ms"
+    ],
+    "summary": {
+      "sql_fresh": {
+        "n": 3,
+        "pass_count": 2,
+        "pass_rate": 0.667,
+        "decode_med_tps": 167.01,
+        "decode_worst_tps": 135.41,
+        "wall_med_s": 0.858,
+        "wall_worst_s": 1.705,
+        "ttft_vis_med_s": 0.273,
+        "tokens_med": 104
+      },
+      "sql_cached_replay": {
+        "n": 3,
+        "pass_count": 3,
+        "pass_rate": 1.0,
+        "decode_med_tps": 160.61,
+        "decode_worst_tps": 124.21,
+        "wall_med_s": 0.689,
+        "wall_worst_s": 1.371,
+        "ttft_vis_med_s": 0.077,
+        "tokens_med": 104
+      },
+      "exec_python_low_4096_b2800": {
+        "n": 3,
+        "pass_count": 3,
+        "pass_rate": 1.0,
+        "decode_med_tps": 115.14,
+        "decode_worst_tps": 88.97,
+        "wall_med_s": 31.145,
+        "wall_worst_s": 40.951,
+        "ttft_vis_med_s": 24.398,
+        "tokens_med": 3539
+      }
+    },
+    "trials": [
+      {
+        "workload": "sql_fresh",
+        "trial": 1,
+        "task_id": "latest",
+        "passed": true,
+        "wall_s": 0.471,
+        "first_vis_s": 0.24,
+        "completion_tokens": 60,
+        "cached_tokens": 0,
+        "decode_tps": 230.03
+      },
+      {
+        "workload": "sql_cached_replay",
+        "trial": 1,
+        "task_id": "latest",
+        "passed": true,
+        "wall_s": 0.318,
+        "first_vis_s": 0.073,
+        "completion_tokens": 60,
+        "cached_tokens": 64,
+        "decode_tps": 215.12
+      },
+      {
+        "workload": "sql_fresh",
+        "trial": 2,
+        "task_id": "sessions",
+        "passed": true,
+        "wall_s": 0.858,
+        "first_vis_s": 0.273,
+        "completion_tokens": 104,
+        "cached_tokens": 0,
+        "decode_tps": 167.01
+      },
+      {
+        "workload": "sql_cached_replay",
+        "trial": 2,
+        "task_id": "sessions",
+        "passed": true,
+        "wall_s": 0.689,
+        "first_vis_s": 0.077,
+        "completion_tokens": 104,
+        "cached_tokens": 64,
+        "decode_tps": 160.61
+      },
+      {
+        "workload": "sql_fresh",
+        "trial": 3,
+        "task_id": "ties",
+        "passed": false,
+        "wall_s": 1.705,
+        "first_vis_s": 1.351,
+        "completion_tokens": 196,
+        "cached_tokens": 0,
+        "decode_tps": 135.41
+      },
+      {
+        "workload": "sql_cached_replay",
+        "trial": 3,
+        "task_id": "ties",
+        "passed": true,
+        "wall_s": 1.371,
+        "first_vis_s": 0.772,
+        "completion_tokens": 164,
+        "cached_tokens": 64,
+        "decode_tps": 124.21
+      },
+      {
+        "workload": "exec_python_low_4096_b2800",
+        "trial": 1,
+        "task_id": "interval_overload",
+        "passed": true,
+        "wall_s": 31.145,
+        "first_vis_s": 24.398,
+        "completion_tokens": 3539,
+        "reasoning_tokens": 2618,
+        "decode_tps": 115.14
+      },
+      {
+        "workload": "exec_python_low_4096_b2800",
+        "trial": 2,
+        "task_id": "lru_ttl_cache",
+        "passed": true,
+        "wall_s": 19.502,
+        "first_vis_s": 9.736,
+        "completion_tokens": 2582,
+        "reasoning_tokens": 1158,
+        "decode_tps": 135.26
+      },
+      {
+        "workload": "exec_python_low_4096_b2800",
+        "trial": 3,
+        "task_id": "dag_critical_path",
+        "passed": true,
+        "wall_s": 40.951,
+        "first_vis_s": 32.542,
+        "completion_tokens": 3609,
+        "reasoning_tokens": 2811,
+        "decode_tps": 88.97
+      }
+    ]
+  }
+}

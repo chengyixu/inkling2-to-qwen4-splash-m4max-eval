@@ -1,0 +1,94 @@
+{
+  "variant": "plain",
+  "argv": [
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/b12608/llama-server",
+    "-m",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+    "--alias",
+    "inkling-mini-uncensored",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "61195",
+    "-c",
+    "8192",
+    "-np",
+    "1",
+    "-ngl",
+    "99",
+    "--reasoning",
+    "off",
+    "--jinja",
+    "-fa",
+    "on"
+  ],
+  "trials": [
+    {
+      "text": "[[\"part-0-015\",66],[\"part-0-016\",83],[\"part-0-017\",100],[\"part-0-018\",16],[\"part-0-019\",33],[\"part-0-020\",50],[\"part-0-021\",67],[\"part-0-022\",84],[\"part-0-023\",0],[\"part-0-024\",17],[\"part-0-025\",34],[\"part-0-026\",51],[\"part-0-027\",68],[\"part-0-028\",85],[\"part-0-029\",1],[\"part-0-030\",18],[\"part-0-031\",35],[\"part-0-032\",52],[\"part-0-033\",69],[\"part-0-034\",86]]",
+      "wall_s": 30.630547208013013,
+      "first_visible_s": 23.513939291005954,
+      "usage": {
+        "completion_tokens": 896,
+        "prompt_tokens": 1629,
+        "total_tokens": 2525,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1629,
+        "prompt_ms": 4393.593,
+        "prompt_per_token_ms": 2.697110497237569,
+        "prompt_per_second": 370.7671602717867,
+        "predicted_n": 896,
+        "predicted_ms": 26230.661,
+        "predicted_per_token_ms": 29.308001117318437,
+        "predicted_per_second": 34.120375388176456
+      },
+      "full_request_output_tps": 29.25184437337132,
+      "finish": "stop",
+      "trial": 1,
+      "cache": "fresh-prefix",
+      "correct": true,
+      "server_rss_kib_after_request": 15765728
+    },
+    {
+      "text": "[[\"part-0-045\",71],[\"part-0-046\",88],[\"part-0-047\",4],[\"part-0-048\",21],[\"part-0-049\",38],[\"part-0-050\",55],[\"part-0-051\",72],[\"part-0-052\",89],[\"part-0-053\",5],[\"part-0-054\",22],[\"part-0-055\",39],[\"part-0-056\",56],[\"part-0-057\",73],[\"part-0-058\",90],[\"part-0-059\",6],[\"part-0-060\",23],[\"part-0-061\",40],[\"part-0-062\",57],[\"part-0-063\",74],[\"part-0-064\",91]]",
+      "wall_s": 23.292622041888535,
+      "first_visible_s": 16.146030708914623,
+      "usage": {
+        "completion_tokens": 744,
+        "prompt_tokens": 1629,
+        "total_tokens": 2373,
+        "prompt_tokens_details": {
+          "cached_tokens": 1113
+        }
+      },
+      "timings": {
+        "cache_n": 1113,
+        "prompt_n": 516,
+        "prompt_ms": 1384.779,
+        "prompt_per_token_ms": 2.6836802325581397,
+        "prompt_per_second": 372.62263509195327,
+        "predicted_n": 744,
+        "predicted_ms": 21904.044,
+        "predicted_per_token_ms": 29.480543741588157,
+        "predicted_per_second": 33.92067693070741
+      },
+      "full_request_output_tps": 31.941444748556847,
+      "finish": "stop",
+      "trial": 1,
+      "cache": "reused",
+      "correct": true,
+      "server_rss_kib_after_request": 15766496
+    }
+  ],
+  "context_tokens": 8192,
+  "binary_version": "version: 1.0.0-dev (build 12608, commit 93cb37ea7)\nbuilt with AppleClang 21.0.0.21000101 for Darwin arm64",
+  "hardware": "Apple M4 Max",
+  "power": "Now drawing from 'AC Power'",
+  "target_revision": "8da1bfa3bfd1a7c5f2533f4b758f2400047d980c",
+  "test_time_utc": "2026-11-21T17:33:41Z",
+  "load_s": 8.205514083034359
+}

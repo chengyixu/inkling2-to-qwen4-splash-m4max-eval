@@ -1,0 +1,309 @@
+{
+  "variant": "plain",
+  "argv": [
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/b12608/llama-server",
+    "-m",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+    "--alias",
+    "inkling-mini-uncensored",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "64435",
+    "-c",
+    "8192",
+    "-np",
+    "1",
+    "-ngl",
+    "99",
+    "--reasoning",
+    "off",
+    "--jinja",
+    "--chat-template-file",
+    "~/Models/real-agent-lab/research/inkling-mini-metal/inkling-chat.jinja",
+    "-fa",
+    "on"
+  ],
+  "trials": [
+    {
+      "text": "[[\"part-0-015\", 66], [\"part-0-016\", 83], [\"part-0-017\", 100], [\"part-0-018\", 16], [\"part-0-019\", 33], [\"part-0-020\", 50], [\"part-0-021\", 67], [\"part-0-022\", 84], [\"part-0-023\", 0], [\"part-0-024\", 17], [\"part-0-025\", 34], [\"part-0-026\", 51], [\"part-0-027\", 68], [\"part-0-028\", 85], [\"part-0-029\", 1], [\"part-0-030\", 18], [\"part-0-031\", 35], [\"part-0-032\", 52], [\"part-0-033\", 69], [\"part-0-034\", 86]]",
+      "wall_s": 14.621605458087288,
+      "first_visible_s": 3.813080833060667,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1629,
+        "prompt_ms": 3809.344,
+        "prompt_per_token_ms": 2.338455494168201,
+        "prompt_per_second": 427.6326842626972,
+        "predicted_n": 263,
+        "predicted_ms": 10808.278,
+        "predicted_per_token_ms": 41.25296946564885,
+        "predicted_per_second": 24.240679227532823
+      },
+      "full_request_output_tps": 17.98708088204728,
+      "finish": "stop",
+      "trial": 1,
+      "cache": "fresh-prefix",
+      "correct": true,
+      "server_rss_kib_after_request": 17250080
+    },
+    {
+      "text": "[[\"part-0-045\", 71], [\"part-0-046\", 88], [\"part-0-047\", 4], [\"part-0-048\", 21], [\"part-0-049\", 38], [\"part-0-050\", 55], [\"part-0-051\", 72], [\"part-0-052\", 89], [\"part-0-053\", 5], [\"part-0-054\", 22], [\"part-0-055\", 39], [\"part-0-056\", 56], [\"part-0-057\", 73], [\"part-0-058\", 90], [\"part-0-059\", 6], [\"part-0-060\", 23], [\"part-0-061\", 40], [\"part-0-062\", 57], [\"part-0-063\", 74], [\"part-0-064\", 91]]",
+      "wall_s": 15.563334790989757,
+      "first_visible_s": 2.7296693329699337,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 1113
+        }
+      },
+      "timings": {
+        "cache_n": 1113,
+        "prompt_n": 516,
+        "prompt_ms": 2724.346,
+        "prompt_per_token_ms": 5.2797403100775195,
+        "prompt_per_second": 189.40325494632475,
+        "predicted_n": 263,
+        "predicted_ms": 12833.302,
+        "predicted_per_token_ms": 48.98206870229008,
+        "predicted_per_second": 20.415634261548586
+      },
+      "full_request_output_tps": 16.898691927662014,
+      "finish": "stop",
+      "trial": 1,
+      "cache": "reused",
+      "correct": true,
+      "server_rss_kib_after_request": 17250272
+    },
+    {
+      "text": "[[\"part-1-015\", 66], [\"part-1-016\", 83], [\"part-1-017\", 100], [\"part-1-018\", 16], [\"part-1-019\", 33], [\"part-1-020\", 50], [\"part-1-021\", 67], [\"part-1-022\", 84], [\"part-1-023\", 0], [\"part-1-024\", 17], [\"part-1-025\", 34], [\"part-1-026\", 51], [\"part-1-027\", 68], [\"part-1-028\", 85], [\"part-1-029\", 1], [\"part-1-030\", 18], [\"part-1-031\", 35], [\"part-1-032\", 52], [\"part-1-033\", 69], [\"part-1-034\", 86]]",
+      "wall_s": 21.816960541997105,
+      "first_visible_s": 8.059803541982546,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 24
+        }
+      },
+      "timings": {
+        "cache_n": 24,
+        "prompt_n": 1605,
+        "prompt_ms": 8021.614,
+        "prompt_per_token_ms": 4.997890342679128,
+        "prompt_per_second": 200.08442191309632,
+        "predicted_n": 263,
+        "predicted_ms": 13751.526,
+        "predicted_per_token_ms": 52.48674045801527,
+        "predicted_per_second": 19.052430981114387
+      },
+      "full_request_output_tps": 12.05484143832646,
+      "finish": "stop",
+      "trial": 2,
+      "cache": "fresh-prefix",
+      "correct": true,
+      "server_rss_kib_after_request": 17731264
+    },
+    {
+      "text": "[[\"part-1-045\", 71], [\"part-1-046\", 88], [\"part-1-047\", 4], [\"part-1-048\", 21], [\"part-1-049\", 38], [\"part-1-050\", 55], [\"part-1-051\", 72], [\"part-1-052\", 89], [\"part-1-053\", 5], [\"part-1-054\", 22], [\"part-1-055\", 39], [\"part-1-056\", 56], [\"part-1-057\", 73], [\"part-1-058\", 90], [\"part-1-059\", 6], [\"part-1-060\", 23], [\"part-1-061\", 40], [\"part-1-062\", 57], [\"part-1-063\", 74], [\"part-1-064\", 91]]",
+      "wall_s": 14.425402124994434,
+      "first_visible_s": 2.521909333067015,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 1113
+        }
+      },
+      "timings": {
+        "cache_n": 1113,
+        "prompt_n": 516,
+        "prompt_ms": 2516.5,
+        "prompt_per_token_ms": 4.876937984496124,
+        "prompt_per_second": 205.0466918338963,
+        "predicted_n": 263,
+        "predicted_ms": 11903.418,
+        "predicted_per_token_ms": 45.43289312977099,
+        "predicted_per_second": 22.010484719599024
+      },
+      "full_request_output_tps": 18.231727456963455,
+      "finish": "stop",
+      "trial": 2,
+      "cache": "reused",
+      "correct": true,
+      "server_rss_kib_after_request": 17731616
+    },
+    {
+      "text": "[[\"part-2-015\", 66], [\"part-2-016\", 83], [\"part-2-017\", 100], [\"part-2-018\", 16], [\"part-2-019\", 33], [\"part-2-020\", 50], [\"part-2-021\", 67], [\"part-2-022\", 84], [\"part-2-023\", 0], [\"part-2-024\", 17], [\"part-2-025\", 34], [\"part-2-026\", 51], [\"part-2-027\", 68], [\"part-2-028\", 85], [\"part-2-029\", 1], [\"part-2-030\", 18], [\"part-2-031\", 35], [\"part-2-032\", 52], [\"part-2-033\", 69], [\"part-2-034\", 86]]",
+      "wall_s": 20.061027207993902,
+      "first_visible_s": 7.127800374990329,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 24
+        }
+      },
+      "timings": {
+        "cache_n": 24,
+        "prompt_n": 1605,
+        "prompt_ms": 7088.649,
+        "prompt_per_token_ms": 4.416603738317757,
+        "prompt_per_second": 226.41832033156106,
+        "predicted_n": 263,
+        "predicted_ms": 12933.139,
+        "predicted_per_token_ms": 49.36312595419847,
+        "predicted_per_second": 20.258036351422497
+      },
+      "full_request_output_tps": 13.10999667530484,
+      "finish": "stop",
+      "trial": 3,
+      "cache": "fresh-prefix",
+      "correct": true,
+      "server_rss_kib_after_request": 18302688
+    },
+    {
+      "text": "[[\"part-2-045\", 71], [\"part-2-046\", 88], [\"part-2-047\", 4], [\"part-2-048\", 21], [\"part-2-049\", 38], [\"part-2-050\", 55], [\"part-2-051\", 72], [\"part-2-052\", 89], [\"part-2-053\", 5], [\"part-2-054\", 22], [\"part-2-055\", 39], [\"part-2-056\", 56], [\"part-2-057\", 73], [\"part-2-058\", 90], [\"part-2-059\", 6], [\"part-2-060\", 23], [\"part-2-061\", 40], [\"part-2-062\", 57], [\"part-2-063\", 74], [\"part-2-064\", 91]]",
+      "wall_s": 15.906579916016199,
+      "first_visible_s": 2.5421187499305233,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 1113
+        }
+      },
+      "timings": {
+        "cache_n": 1113,
+        "prompt_n": 516,
+        "prompt_ms": 2536.847,
+        "prompt_per_token_ms": 4.91637015503876,
+        "prompt_per_second": 203.40209717022745,
+        "predicted_n": 263,
+        "predicted_ms": 13359.37,
+        "predicted_per_token_ms": 50.98996183206107,
+        "predicted_per_second": 19.611703246485423
+      },
+      "full_request_output_tps": 16.53403820234088,
+      "finish": "stop",
+      "trial": 3,
+      "cache": "reused",
+      "correct": true,
+      "server_rss_kib_after_request": 17840272
+    },
+    {
+      "text": "[961, 1024, 1089, 1156, 1225, 1296, 1369, 1444, 1521, 1600, 1681, 1764, 1849, 1936, 2025, 2116, 2209, 2304, 2401, 2500]",
+      "wall_s": 4.587764625088312,
+      "first_visible_s": 1.0462550420779735,
+      "usage": {
+        "completion_tokens": 81,
+        "prompt_tokens": 38,
+        "total_tokens": 119,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 38,
+        "prompt_ms": 998.256,
+        "prompt_per_token_ms": 26.269894736842105,
+        "prompt_per_second": 38.06638778028882,
+        "predicted_n": 81,
+        "predicted_ms": 3541.417,
+        "predicted_per_token_ms": 44.2677125,
+        "predicted_per_second": 22.589827744092265
+      },
+      "full_request_output_tps": 17.65565730139017,
+      "finish": "stop",
+      "trial": 1,
+      "cache": "disabled",
+      "correct": true
+    },
+    {
+      "text": "[1024, 1089, 1156, 1225, 1296, 1369, 1444, 1521, 1600, 1681, 1764, 1849, 1936, 2025, 2116, 2209, 2304, 2401, 2500, 2601, 2704, 2809, 2916, 3025, 3136, 3249]",
+      "wall_s": 4.919462249963544,
+      "first_visible_s": 0.4276403329567984,
+      "usage": {
+        "completion_tokens": 106,
+        "prompt_tokens": 38,
+        "total_tokens": 144,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 38,
+        "prompt_ms": 422.295,
+        "prompt_per_token_ms": 11.113026315789474,
+        "prompt_per_second": 89.98448951562297,
+        "predicted_n": 106,
+        "predicted_ms": 4492.055,
+        "predicted_per_token_ms": 42.78147619047619,
+        "predicted_per_second": 23.374602492623087
+      },
+      "full_request_output_tps": 21.547070515844595,
+      "finish": "stop",
+      "trial": 2,
+      "cache": "disabled",
+      "correct": false
+    },
+    {
+      "text": "[1089, 1156, 1225, 1296, 1369, 1444, 1521, 1600, 1681, 1764, 1849, 1936, 2025, 2116, 2209, 2304, 2401, 2500, 2601, 2704, 2809, 2916, 3025, 3136, 3249, 3364]",
+      "wall_s": 5.664333958993666,
+      "first_visible_s": 0.4698489170987159,
+      "usage": {
+        "completion_tokens": 106,
+        "prompt_tokens": 38,
+        "total_tokens": 144,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 38,
+        "prompt_ms": 463.017,
+        "prompt_per_token_ms": 12.184657894736842,
+        "prompt_per_second": 82.07042074049117,
+        "predicted_n": 106,
+        "predicted_ms": 5195.153,
+        "predicted_per_token_ms": 49.47764761904762,
+        "predicted_per_second": 20.21114681319299
+      },
+      "full_request_output_tps": 18.713585880948326,
+      "finish": "stop",
+      "trial": 3,
+      "cache": "disabled",
+      "correct": false
+    }
+  ],
+  "context_tokens": 8192,
+  "binary_version": "version: 1.0.0-dev (build 12608, commit 93cb37ea7)\nbuilt with AppleClang 21.0.0.21000101 for Darwin arm64",
+  "hardware": "Apple M4 Max",
+  "power": "Now drawing from 'AC Power'",
+  "target_revision": "8da1bfa3bfd1a7c5f2533f4b758f2400047d980c",
+  "test_time_utc": "2026-11-21T17:38:22Z",
+  "load_s": 2.0265182920265943,
+  "template_effort": {
+    "default": "0",
+    "none": "0",
+    "low": "0.2",
+    "high": "0.9"
+  }
+}

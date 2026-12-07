@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you cite or use these experimental results, please cite as below."
+title: "From Inkling-2-Mini to Qwen4-35B-A3B Uncensored on Apple Silicon: Tail-Anchored Prefix Caching, Thinking Budgets, Strata vs Splash Metal Engines, and Conditional Verifier Escalation"
+authors:
+  - family-names: Xu
+    given-names: Chengyi
+    orcid: "https://orcid.org/0009-0008-1277-6670"
+  - name: Nexora
+version: 1.0.0
+date-released: 2026-12-07
+type: dataset
+url: "https://github.com/chengyixu/inkling2-to-qwen4-splash-m4max-eval"
+license: MIT
+abstract: "Complete empirical evaluation, benchmark scripts, custom Splash 1.7.7-frontier Metal patches (PR #1000 thinking budgets, PR #1005 PLE cache prewarming, PR #997 LoopCD-Hidden), Strata 0.1.73/0.2.28 comparison, tail-anchored zero-invalidation Jinja templates, and production migration evidence from Inkling-2-Mini Uncensored GGUF to AtomicChat Qwen4-35B-A3B Uncensored MLX-AD-4bit + RadixArk DFlash2 on a 64 GB Apple M4 Max."

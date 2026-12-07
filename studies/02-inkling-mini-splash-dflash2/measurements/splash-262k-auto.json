@@ -1,0 +1,2545 @@
+{
+  "variant": "splash-262k-auto",
+  "argv": [
+    "~/Models/real-agent-lab/research/inkling-mini-accel/runtime/splash-1.7.3/python/bin/python3",
+    "-m",
+    "server.server",
+    "~/Models/real-agent-lab/research/inkling-mini-accel/splash-models/.resolved/400804e5be698af1ddb734fa25e91211fd56f48d6f1263429c596eb96eb0a763",
+    "--model",
+    "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+    "--binary",
+    "~/Models/real-agent-lab/research/inkling-mini-accel/runtime/splash-1.7.3/engine/splash",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "57107",
+    "--served-model-name",
+    "inkling-mini-uncensored",
+    "--announce-served-name",
+    "--max-context",
+    "262144",
+    "--max-concurrent-requests",
+    "1",
+    "--verify-rows",
+    "auto",
+    "--idle-release",
+    "off",
+    "--no-webui",
+    "--default-reasoning-effort",
+    "none"
+  ],
+  "verify_rows": "auto",
+  "max_context": 262144,
+  "max_concurrent": 1,
+  "default_effort": "none",
+  "chat_template": "native",
+  "hardware": "Apple M4 Max",
+  "power": "Now drawing from 'AC Power'",
+  "test_time_utc": "2026-11-25T18:22:22Z",
+  "trials": [
+    {
+      "text": "[[\"part-0-015\",66],[\"part-0-016\",83],[\"part-0-017\",100],[\"part-0-018\",16],[\"part-0-019\",33],[\"part-0-020\",50],[\"part-0-021\",67],[\"part-0-022\",84],[\"part-0-023\",0],[\"part-0-024\",17],[\"part-0-025\",34],[\"part-0-026\",51],[\"part-0-027\",68],[\"part-0-028\",85],[\"part-0-029\",1],[\"part-0-030\",18],[\"part-0-031\",35],[\"part-0-032\",52],[\"part-0-033\",69],[\"part-0-034\",86]]",
+      "reasoning": "We need answer only valid JSON. Need extract rows part-0-015 through part-0-034 inclusive from given inventory. Need preserve order and values. Let's parse carefully.\n\nGiven rows:\npart-0-000 13\n001 30\n002 47\n003 64\n004 81\n005 98\n006 14\n007 31\n008 48\n009 65\n010 82\n011 99\n012 15\n013 32\n014 49\n015 66\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\n035 2\n...\n\nNeed 20 complete rows from part-0-015 through part-0-034 inclusive. Count: 015,016,017,018,019,020,021,022,023,024,025,026,027,028,029,030,031,032,033,034 = 20. Values:\n015 66\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\n\nNeed return JSON array of arrays likely [[\"part-0-015\",66], ...]. Only valid JSON no extra text. Ensure no markdown.",
+      "reasoning_chars": 867,
+      "wall_s": 15.058428125019418,
+      "first_any_s": 4.990702834009426,
+      "first_visible_s": 10.534079167002346,
+      "usage": {
+        "prompt_tokens": 1627,
+        "completion_tokens": 622,
+        "total_tokens": 2249,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 374
+        }
+      },
+      "approx_decode_tps": 61.78158243505282,
+      "full_request_output_tps": 41.30577207899632,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 1,
+      "cache": "fresh-prefix",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-0-045\",71],[\"part-0-046\",88],[\"part-0-047\",4],[\"part-0-048\",21],[\"part-0-049\",38],[\"part-0-050\",55],[\"part-0-051\",72],[\"part-0-052\",89],[\"part-0-053\",5],[\"part-0-054\",22],[\"part-0-055\",39],[\"part-0-056\",56],[\"part-0-057\",73],[\"part-0-058\",90],[\"part-0-059\",6],[\"part-0-060\",23],[\"part-0-061\",40],[\"part-0-062\",57],[\"part-0-063\",74],[\"part-0-064\",91]]",
+      "reasoning": "We need answer only valid JSON. Need extract rows part-0-045 through part-0-064 inclusive from provided inventory. Need preserve order and values. Let's parse carefully.\n\nGiven list rows:\npart-0-000 13\n001 30\n002 47\n003 64\n004 81\n005 98\n006 14\n007 31\n008 48\n009 65\n010 82\n011 99\n012 15\n013 32\n014 49\n015 66\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\n035 2\n036 19\n037 36\n038 53\n039 70\n040 87\n041 3\n042 20\n043 37\n044 54\n045 71\n046 88\n047 4\n048 21\n049 38\n050 55\n051 72\n052 89\n053 5\n054 22\n055 39\n056 56\n057 73\n058 90\n059 6\n060 23\n061 40\n062 57\n063 74\n064 91\n065 7\n...\n\nNeed 20 rows from 045 to 064 inclusive: count 064-045+1 = 20. Values:\n045 71\n046 88\n047 4\n048 21\n049 38\n050 55\n051 72\n052 89\n053 5\n054 22\n055 39\n056 56\n057 73\n058 90\n059 6\n060 23\n061 40\n062 57\n063 74\n064 91\n\nNeed return JSON array of complete rows likely [[\"part-0-045\",71], ...]. Only valid JSON no extra text. Ensure no markdown.",
+      "reasoning_chars": 986,
+      "wall_s": 11.79407762500341,
+      "first_any_s": 0.44052750000264496,
+      "first_visible_s": 7.307632334006485,
+      "usage": {
+        "prompt_tokens": 1627,
+        "completion_tokens": 702,
+        "total_tokens": 2329,
+        "prompt_tokens_details": {
+          "cached_tokens": 1600,
+          "prefix_tokens": 1600,
+          "state_source": "memory",
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 454
+        }
+      },
+      "approx_decode_tps": 61.830880409307454,
+      "full_request_output_tps": 59.521398986874736,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 1,
+      "cache": "reused",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-1-015\", 66], [\"part-1-016\", 83], [\"part-1-017\", 100], [\"part-1-018\", 16], [\"part-1-019\", 33], [\"part-1-020\", 50], [\"part-1-021\", 67], [\"part-1-022\", 84], [\"part-1-023\", 0], [\"part-1-024\", 17], [\"part-1-025\", 34], [\"part-1-026\", 51], [\"part-1-027\", 68], [\"part-1-028\", 85], [\"part-1-029\", 1], [\"part-1-030\", 18], [\"part-1-031\", 35], [\"part-1-032\", 52], [\"part-1-033\", 69], [\"part-1-034\", 86]]",
+      "reasoning": "The user wants 20 complete rows from part-1-015 through part-1-034 inclusive. Let me find them in the inventory.\n\npart-1-015: 66\npart-1-016: 83\npart-1-017: 100\npart-1-018: 16\npart-1-019: 33\npart-1-020: 50\npart-1-021: 67\npart-1-022: 84\npart-1-023: 0\npart-1-024: 17\npart-1-025: 34\npart-1-026: 51\npart-1-027: 68\npart-1-028: 85\npart-1-029: 1\npart-1-030: 18\npart-1-031: 35\npart-1-032: 52\npart-1-033: 69\npart-1-034: 86\n\nLet me count: 015,016,017,018,019,020,021,022,023,024,025,026,027,028,029,030,031,032,033,034 = 20 rows. Good.\n\nReturn as JSON array of [part, quantity].",
+      "reasoning_chars": 567,
+      "wall_s": 15.407789291988593,
+      "first_any_s": 4.7095475000096485,
+      "first_visible_s": 10.322214541985886,
+      "usage": {
+        "prompt_tokens": 1627,
+        "completion_tokens": 541,
+        "total_tokens": 2168,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 273
+        }
+      },
+      "approx_decode_tps": 50.569057095495566,
+      "full_request_output_tps": 35.11211048825138,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 2,
+      "cache": "fresh-prefix",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-1-045\",71],[\"part-1-046\",88],[\"part-1-047\",4],[\"part-1-048\",21],[\"part-1-049\",38],[\"part-1-050\",55],[\"part-1-051\",72],[\"part-1-052\",89],[\"part-1-053\",5],[\"part-1-054\",22],[\"part-1-055\",39],[\"part-1-056\",56],[\"part-1-057\",73],[\"part-1-058\",90],[\"part-1-059\",6],[\"part-1-060\",23],[\"part-1-061\",40],[\"part-1-062\",57],[\"part-1-063\",74],[\"part-1-064\",91]]",
+      "reasoning": "We need answer only valid JSON. Need extract rows part-1-045 through part-1-064 inclusive from given inventory. Need preserve order and values. Let's parse carefully.\n\nGiven list rows in order:\npart-1-000 13\n001 30\n002 47\n003 64\n004 81\n005 98\n006 14\n007 31\n008 48\n009 65\n010 82\n011 99\n012 15\n013 32\n014 49\n015 66\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\n035 2\n036 19\n037 36\n038 53\n039 70\n040 87\n041 3\n042 20\n043 37\n044 54\n045 71\n046 88\n047 4\n048 21\n049 38\n050 55\n051 72\n052 89\n053 5\n054 22\n055 39\n056 56\n057 73\n058 90\n059 6\n060 23\n061 40\n062 57\n063 74\n064 91\n065 7\n...\n\nNeed rows 045-064 inclusive = 20 rows (045,046,047,048,049,050,051,052,053,054,055,056,057,058,059,060,061,062,063,064). Values:\n045 71\n046 88\n047 4\n048 21\n049 38\n050 55\n051 72\n052 89\n053 5\n054 22\n055 39\n056 56\n057 73\n058 90\n059 6\n060 23\n061 40\n062 57\n063 74\n064 91\n\nNeed return JSON array of complete rows [part, quantity]. Only valid JSON no extra text. Ensure exact part strings. Final only JSON.",
+      "reasoning_chars": 1060,
+      "wall_s": 14.922101125004701,
+      "first_any_s": 0.738492500007851,
+      "first_visible_s": 10.108969708002405,
+      "usage": {
+        "prompt_tokens": 1627,
+        "completion_tokens": 729,
+        "total_tokens": 2356,
+        "prompt_tokens_details": {
+          "cached_tokens": 1600,
+          "prefix_tokens": 1600,
+          "state_source": "memory",
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 481
+        }
+      },
+      "approx_decode_tps": 51.397357278684915,
+      "full_request_output_tps": 48.853709936225236,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 2,
+      "cache": "reused",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-2-015\",66],[\"part-2-016\",83],[\"part-2-017\",100],[\"part-2-018\",16],[\"part-2-019\",33],[\"part-2-020\",50],[\"part-2-021\",67],[\"part-2-022\",84],[\"part-2-023\",0],[\"part-2-024\",17],[\"part-2-025\",34],[\"part-2-026\",51],[\"part-2-027\",68],[\"part-2-028\",85],[\"part-2-029\",1],[\"part-2-030\",18],[\"part-2-031\",35],[\"part-2-032\",52],[\"part-2-033\",69],[\"part-2-034\",86]]",
+      "reasoning": "We need answer only valid JSON. Need extract rows part-2-015 through part-2-034 inclusive (20 rows). Let's parse carefully from user list.\n\nList rows:\npart-2-000 13\n001 30\n002 47\n003 64\n004 81\n005 98\n006 14\n007 31\n008 48\n009 65\n010 82\n011 99\n012 15\n013 32\n014 49\n015 66\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\n035 2\n...\n\nNeed 015-034 inclusive:\n015 [\"part-2-015\",66]\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\nCount: 015,016,017,018,019,020,021,022,023,024,025,026,027,028,029,030,031,032,033,034 = 20 yes.\nReturn JSON array only. Ensure no extra text.",
+      "reasoning_chars": 733,
+      "wall_s": 19.54979987500701,
+      "first_any_s": 7.290709083026741,
+      "first_visible_s": 15.487989833025495,
+      "usage": {
+        "prompt_tokens": 1627,
+        "completion_tokens": 594,
+        "total_tokens": 2221,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 346
+        }
+      },
+      "approx_decode_tps": 48.45383806020808,
+      "full_request_output_tps": 30.383942740988644,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 3,
+      "cache": "fresh-prefix",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-2-045\",71],[\"part-2-046\",88],[\"part-2-047\",4],[\"part-2-048\",21],[\"part-2-049\",38],[\"part-2-050\",55],[\"part-2-051\",72],[\"part-2-052\",89],[\"part-2-053\",5],[\"part-2-054\",22],[\"part-2-055\",39],[\"part-2-056\",56],[\"part-2-057\",73],[\"part-2-058\",90],[\"part-2-059\",6],[\"part-2-060\",23],[\"part-2-061\",40],[\"part-2-062\",57],[\"part-2-063\",74],[\"part-2-064\",91]]",
+      "reasoning": "We need answer only valid JSON. Need extract rows part-2-045 through part-2-064 inclusive from provided inventory. Need preserve order and values. Let's parse carefully.\n\nGiven list rows:\npart-2-000 13\n001 30\n002 47\n003 64\n004 81\n005 98\n006 14\n007 31\n008 48\n009 65\n010 82\n011 99\n012 15\n013 32\n014 49\n015 66\n016 83\n017 100\n018 16\n019 33\n020 50\n021 67\n022 84\n023 0\n024 17\n025 34\n026 51\n027 68\n028 85\n029 1\n030 18\n031 35\n032 52\n033 69\n034 86\n035 2\n036 19\n037 36\n038 53\n039 70\n040 87\n041 3\n042 20\n043 37\n044 54\n045 71\n046 88\n047 4\n048 21\n049 38\n050 55\n051 72\n052 89\n053 5\n054 22\n055 39\n056 56\n057 73\n058 90\n059 6\n060 23\n061 40\n062 57\n063 74\n064 91\n065 7\n...\n\nNeed rows 045-064 inclusive = 20 rows (045,046,047,048,049,050,051,052,053,054,055,056,057,058,059,060,061,062,063,064). Values:\n045 71\n046 88\n047 4\n048 21\n049 38\n050 55\n051 72\n052 89\n053 5\n054 22\n055 39\n056 56\n057 73\n058 90\n059 6\n060 23\n061 40\n062 57\n063 74\n064 91\n\nNeed return JSON array of arrays. Ensure only valid JSON no extra text.",
+      "reasoning_chars": 993,
+      "wall_s": 15.90054699999746,
+      "first_any_s": 0.46270174998790026,
+      "first_visible_s": 11.114099208003609,
+      "usage": {
+        "prompt_tokens": 1627,
+        "completion_tokens": 713,
+        "total_tokens": 2340,
+        "prompt_tokens_details": {
+          "cached_tokens": 1600,
+          "prefix_tokens": 1600,
+          "state_source": "memory",
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 465
+        }
+      },
+      "approx_decode_tps": 46.18520191472696,
+      "full_request_output_tps": 44.84122464466876,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 3,
+      "cache": "reused",
+      "correct": true
+    },
+    {
+      "text": "[961,1024,1089,1156,1225,1296,1369,1444,1521,1600,1681,1764,1849,1936,2025,2116,2209,2304,2401,2500]",
+      "reasoning": "The user wants only a JSON array of squares of integers from 31 to 50 inclusive, ascending order.\n\nCompute squares:\n31^2 = 961\n32^2 = 1024\n33^2 = 1089\n34^2 = 1156\n35^2 = 1225\n36^2 = 1296\n37^2 = 1369\n38^2 = 1444\n39^2 = 1521\n40^2 = 1600\n41^2 = 1681\n42^2 = 1764\n43^2 = 1849\n44^2 = 1936\n45^2 = 2025\n46^2 = 2116\n47^2 = 2209\n48^2 = 2304\n49^2 = 2401\n50^2 = 2500\n\nNeed return only JSON array. Ensure no extra text.",
+      "reasoning_chars": 406,
+      "wall_s": 5.107892583007924,
+      "first_any_s": 0.5632063329976518,
+      "first_visible_s": 4.1283075000101235,
+      "usage": {
+        "prompt_tokens": 36,
+        "completion_tokens": 264,
+        "total_tokens": 300,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 197
+        }
+      },
+      "approx_decode_tps": 58.089818631462904,
+      "full_request_output_tps": 51.68472040274118,
+      "finish": "stop",
+      "workload": "arithmetic",
+      "trial": 1,
+      "cache": "fresh",
+      "correct": true
+    },
+    {
+      "text": "",
+      "reasoning": "The user wants only a JSON array of squares of integers from 32 to 51 inclusive, ascending order.\n\nCompute squares:\n32^2 = 1024\n33^2 = 1089\n34^2 = 1156\n35^2 = 1225\n36^2 = 1296\n37^2 = 1369\n38^2 = 1444\n39^2 = 1521\n40^2 = 1600\n41^2 = 1681\n42^2 = 1764\n43^2 = 1849\n44^2 = 1936\n45^2 = 2025\n46^2 = 2116\n47^2 = 2209\n48^2 = 2304\n49^2 = 2401\n50^2 = 2500\n51^2 = 2601\n\nLet me verify a few:\n32*32: 30*32=960, +2*32=64, total 1024. yes.\n33*33: 33*30=990, +33*3=99, total 1089. yes.\n34*34: 34*30=1020, +34*4=136, total 1156. yes.\n35*35=1225 yes.\n36*36=1296 yes.\n37*37: 37*37 = (36+1)^2 =1296+72+1=1369 yes.\n38*38=(37+1)^2=1369+74+1=1444 yes.\n39*39=(38+1)^2=1444+76+1=1521 yes.\n40^2=1600 yes.\n41^2=(40+1)^2=1600+80+1=1681 yes.\n42^2=(41+1)^2=1681+82+1=1764 yes.\n43^2=(42+1)^2=1764+84+1=1849 yes.",
+      "reasoning_chars": 778,
+      "wall_s": 8.167049875017256,
+      "first_any_s": 0.39596012502443045,
+      "first_visible_s": null,
+      "usage": {
+        "prompt_tokens": 36,
+        "completion_tokens": 450,
+        "total_tokens": 486,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 448
+        }
+      },
+      "approx_decode_tps": 57.90693641138496,
+      "full_request_output_tps": 55.09945535860331,
+      "finish": "length",
+      "workload": "arithmetic",
+      "trial": 2,
+      "cache": "fresh",
+      "correct": false
+    },
+    {
+      "text": "[1089,1156,1225,1296,1369,1444,1521,1600,1681,1764,1849,1936,2025,2116,2209,2304,2401,2500,2601,2704]",
+      "reasoning": "The user wants only a JSON array of squares of integers from 33 to 52 inclusive, ascending order.\n\nCompute squares:\n33^2 = 1089 (33*33: 30*33=990, 3*33=99, total 1089)\n34^2 = 1156 (34*34: 30*34=1020,4*34=136,total1156)\n35^2 = 1225\n36^2 = 1296\n37^2 = 1369 (37*37: 36*37=1332,+37=1369)\n38^2 = 1444 (38*38: 40*38=1520-2*38=76 =>1444)\n39^2 = 1521\n40^2 = 1600\n41^2 = 1681\n42^2 = 1764\n43^2 = 1849 (43*43: 40*43=1720,3*43=129,total1849)\n44^2 = 1936\n45^2 = 2025\n46^2 = 2116 (46*46: 45*46=2070,+46=2116)\n47^2 = 2209 (47*47: 45*47=2115,2*47=94,total2209)\n48^2 = 2304\n49^2 = 2401\n50^2 = 2500\n51^2 = 2601\n52^2 = 2704\n\nNeed return only JSON array. Ensure ascending order (integers ascending => squares ascending for positive). No extra text.",
+      "reasoning_chars": 728,
+      "wall_s": 8.20025187500869,
+      "first_any_s": 0.44056229101261124,
+      "first_visible_s": 7.24025408300804,
+      "usage": {
+        "prompt_tokens": 36,
+        "completion_tokens": 431,
+        "total_tokens": 467,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 363
+        }
+      },
+      "approx_decode_tps": 55.543458966311384,
+      "full_request_output_tps": 52.559361172005865,
+      "finish": "stop",
+      "workload": "arithmetic",
+      "trial": 3,
+      "cache": "fresh",
+      "correct": true
+    },
+    {
+      "text": "",
+      "reasoning": "The user asks for concise technical explanation of Metal threadgroup memory vs device memory on Apple Silicon, including short MSL kernel example. Need answer accurate. Need think through details.\n\nMetal: device memory is global memory accessible by all threads, backed by unified memory on Apple Silicon, coherent across GPU/CPU? Device memory is allocated via MTLDevice newBuffer, shared across threadgroups, slower latency, larger capacity. Threadgroup memory (threadgroup memory / threadgroup memory in MSL) is per-threadgroup scratchpad/shared memory, allocated via threadgroup memory in kernel (threadgroup float array;), fast, limited size (e.g., 32KB? On Apple GPUs threadgroup memory size varies; often 32 KB per threadgroup? Need avoid exact if uncertain). It is private to a threadgroup, not visible across threadgroups, lifetime limited to threadgroup execution, requires barrier (threadgroup_barrier(mem_flags::mem_threadgroup)) for synchronization. On Apple Silicon unified memory means device memory is in same physical memory as CPU but still GPU-managed buffers; threadgroup memory is on-chip/local.\n\nMSL example: kernel with threadgroup float tile[256]; each thread loads from device buffer, writes to threadgroup, barrier, reduce/sum, thread 0 writes result. Need concise. Mention threadgroup memory is not persistent across kernel launches and not indexed by global thread id.\n\nNeed ensure MSL syntax correct. Example:\n\nkernel void reduce(device const float* in [[buffer(0)]], device float* out [[buffer(1)]], uint gid [[thread_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgid [[threadgroup_position_in_grid]]) {\n  threadgroup float",
+      "reasoning_chars": 1678,
+      "wall_s": 15.281131458003074,
+      "first_any_s": 0.4042144579871092,
+      "first_visible_s": null,
+      "usage": {
+        "prompt_tokens": 42,
+        "completion_tokens": 400,
+        "total_tokens": 442,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 398
+        }
+      },
+      "approx_decode_tps": 26.8872912310777,
+      "full_request_output_tps": 26.17607217759461,
+      "finish": "length",
+      "workload": "novel_gen",
+      "trial": 1,
+      "cache": "fresh"
+    },
+    {
+      "text": "",
+      "reasoning": "The user asks a technical explanation: prefix caching interaction with sliding-window attention and short convolutions in looped transformer models. Need be precise and technical. Need reason carefully.\n\nWe need explain concepts:\n- Prefix caching: reuse KV (and possibly conv states) for shared prefix across requests/generations. In autoregressive decoding, cache key/value tensors for tokens already processed. With sliding-window attention (SWA), each token attends only to last W tokens (plus maybe sink tokens). Cache can be truncated/ring buffer; prefix cache only needs last W tokens (and attention sinks) rather than full prefix. But if prefix is shared and later extended, need ensure window boundaries align; cached prefix beyond window is irrelevant for future attention, but may be needed if model re-processes or if window includes sinks.\n- Short convolutions (e.g., depthwise conv over local context, as in Mamba/RWKV/Hyena/short conv in hybrid models) have finite receptive field and state. For causal conv with kernel size k, output at position t depends on inputs t-k+1..t. In looped transformer models (weight-tied recurrent loops / recurrent depth), same block applied multiple times; state carried across loops? Need define.\n\nLooped transformer models: could mean models with recurrent application of same transformer block (looped/recurrent transformers), e.g., universal transformer, looped language models, recurrent-depth. In such models, each token may be processed through L loops; hidden state h_t^{l+1}=f(h_t^l, context). Prefix caching across loops? Need discuss.\n\nNeed be precise: prefix caching interacts with SWA and short convs in looped transformer models. Need cover:\n1. State decomposition: For a causal sequence",
+      "reasoning_chars": 1748,
+      "wall_s": 15.614306124974973,
+      "first_any_s": 0.43132041598437354,
+      "first_visible_s": null,
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 400,
+        "total_tokens": 440,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 398
+        }
+      },
+      "approx_decode_tps": 26.34527935853487,
+      "full_request_output_tps": 25.617532844460044,
+      "finish": "length",
+      "workload": "novel_gen",
+      "trial": 2,
+      "cache": "fresh"
+    },
+    {
+      "text": "",
+      "reasoning": "The user wants a Python implementation of an LRU cache using a doubly-linked list and hash map, without functools or OrderedDict, with type annotations and brief complexity notes.\n\nLet me write a clean implementation:\n\n- Doubly-linked list: nodes with key, value, prev, next\n- Hash map: key -> node\n- get: if key in map, move node to front (most recently used), return value; else return None (or raise KeyError)\n- put: if key exists, update value and move to front; else create node, insert at front, evict tail if over capacity\n\nType annotations: use generics TypeVar, Optional.\n\nComplexity: O(1) get/put, O(capacity) space.\n\nLet me write it carefully.\n\n```python\nfrom typing import Generic, Optional, TypeVar\n\nK = TypeVar(\"K\")\nV = TypeVar(\"V\")\n\nclass _Node(Generic[K, V]):\n    __slots__ = (\"key\", \"value\", \"prev\", \"next\")\n    def __init__(self, key: K, value: V) -> None:\n        self.key = key\n        self.value = value\n        self.prev: Optional[_Node[K, V]] = None\n        self.next: Optional[_Node[K, V]] = None\n```\n\nThen LRUCache class with head/tail sentinel or explicit None. Use sentinel head/tail for cleaner code.\n\n```python\nclass LRUCache(Generic[K, V]):\n    def __init__(self, capacity: int) -> None:\n        if capacity <= 0:\n            raise ValueError(\"capacity must be positive\")",
+      "reasoning_chars": 1301,
+      "wall_s": 9.985318167018704,
+      "first_any_s": 0.4615959170041606,
+      "first_visible_s": null,
+      "usage": {
+        "prompt_tokens": 48,
+        "completion_tokens": 400,
+        "total_tokens": 448,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 398
+        }
+      },
+      "approx_decode_tps": 42.00038488096281,
+      "full_request_output_tps": 40.058813681189605,
+      "finish": "length",
+      "workload": "novel_gen",
+      "trial": 3,
+      "cache": "fresh"
+    },
+    {
+      "text": "288",
+      "reasoning": "The user wants the metric value for record alpha-250. Let me search the document.\n\nSection 250: Record alpha-250 stores metric value 288 in cluster shard 10 with checksum hex 822cd6da and status active.\n\nSo the answer is 288.",
+      "reasoning_chars": 225,
+      "wall_s": 81.41093841701513,
+      "first_any_s": 79.25057129201014,
+      "first_visible_s": 81.41012279200368,
+      "usage": {
+        "prompt_tokens": 13250,
+        "completion_tokens": 65,
+        "total_tokens": 13315,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 57
+        }
+      },
+      "approx_decode_tps": 30.087478765836938,
+      "full_request_output_tps": 0.7984185081745084,
+      "finish": "stop",
+      "workload": "long_13k_cold",
+      "correct": true
+    },
+    {
+      "text": "0",
+      "reasoning": "The user wants the metric value for record alpha-350. Looking at the document:\n\nSection 350: Record alpha-350 stores metric value 0 in cluster shard 14 with checksum hex 4fd85ffe and status active.\n\nSo the metric value is 0.",
+      "reasoning_chars": 224,
+      "wall_s": 2.214709040999878,
+      "first_any_s": 0.6973722910042852,
+      "first_visible_s": 2.2143372500140686,
+      "usage": {
+        "prompt_tokens": 13250,
+        "completion_tokens": 66,
+        "total_tokens": 13316,
+        "prompt_tokens_details": {
+          "cached_tokens": 13216,
+          "prefix_tokens": 13216,
+          "state_source": "memory",
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 58
+        }
+      },
+      "approx_decode_tps": 43.497265850966635,
+      "full_request_output_tps": 29.800754310463677,
+      "finish": "stop",
+      "workload": "long_13k_cached",
+      "correct": true
+    }
+  ],
+  "checks": {
+    "tool": {
+      "call_ok": true,
+      "roundtrip_ok": true,
+      "call": {
+        "id": "call_bcee9451207d397ea1e967aea6996e09_0",
+        "type": "function",
+        "function": {
+          "name": "lookup",
+          "arguments": "{\"item_id\":417}"
+        }
+      },
+      "reply": {
+        "role": "assistant",
+        "content": "The shelf code for item 417 is **SABLE-719**.",
+        "reasoning_content": "The lookup tool returned \"Shelf code: SABLE-719.\" for item 417. I should give the code to the user."
+      }
+    },
+    "vision": {
+      "ok": true,
+      "reply": {
+        "role": "assistant",
+        "content": "Blue",
+        "reasoning_content": "The user wants the color of the large square in one word. The image shows a large blue square. Answer: blue."
+      }
+    },
+    "reasoning_none": {
+      "content": "391",
+      "reasoning_chars": 123,
+      "usage": {
+        "prompt_tokens": 27,
+        "completion_tokens": 48,
+        "total_tokens": 75,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 40
+        }
+      }
+    },
+    "reasoning_low": {
+      "content": "391",
+      "reasoning_chars": 123,
+      "usage": {
+        "prompt_tokens": 29,
+        "completion_tokens": 50,
+        "total_tokens": 79,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "prefix_tokens": 0,
+          "state_source": null,
+          "lost_state": false
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 42
+        }
+      }
+    },
+    "sql": [
+      {
+        "threshold": 2,
+        "correct": true,
+        "sql": "SELECT team, SUM(amount) AS total_amount FROM sales GROUP BY team HAVING SUM(amount) > 2 ORDER BY total_amount DESC;",
+        "reasoning_chars": 549,
+        "wall_s": 4.559769916988444
+      },
+      {
+        "threshold": 10,
+        "correct": true,
+        "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 10\nORDER BY SUM(amount) DESC;",
+        "reasoning_chars": 585,
+        "wall_s": 5.829841041995678
+      },
+      {
+        "threshold": 24,
+        "correct": true,
+        "sql": "SELECT team, SUM(amount) AS total_amount FROM sales GROUP BY team HAVING SUM(amount) > 24 ORDER BY SUM(amount) DESC;",
+        "reasoning_chars": 462,
+        "wall_s": 4.318131667008856
+      }
+    ]
+  },
+  "load_s": 7.045428832992911,
+  "status_before": {
+    "schema_version": 8,
+    "ready": true,
+    "maximum_context_tokens": 262144,
+    "memory_pressure": "normal",
+    "thermal_state": "fair",
+    "admission": {
+      "waiting": 0,
+      "waiting_memory": 0,
+      "waiting_concurrency": 0,
+      "held_behind_refusal": 0,
+      "restoring": 0,
+      "suspended": 0,
+      "draining": false,
+      "oldest_wait_ms": 0
+    },
+    "loop": {
+      "max_tick_ms": 0.25975,
+      "stall_budget_ms": 30000,
+      "tick_host_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "total": 0,
+        "samples": 0
+      }
+    },
+    "identity": {
+      "cache": {
+        "loaded_model_layout_sha256": "8b9d4efe4124822e7bc82ca2d767f29c8ee62959e0fda9dcb6892f013f7b65ac",
+        "build_id": "src-0fd8c23ce45286249feff235b54ac706213a2529db67daf572a21f3290240cf0",
+        "dtype": "q8s8_f32_scale_per_token_head_k_token_major_v_dimension_major",
+        "block_tokens": 32,
+        "rope_scaling": null
+      },
+      "kv": {
+        "target_model_sha256": "fc75987431c765bcf524d646c1e1f7efc3ce2cce3db53fc5fe5a9d30cdef6d15",
+        "format": "int8",
+        "quantization": "symmetric_int8",
+        "scale_type": "float32",
+        "key_layout": "token_major",
+        "value_layout": "dimension_major"
+      }
+    },
+    "memory_plan": {
+      "valid": true,
+      "maximum_context_tokens": 1010000,
+      "device": {
+        "device_name": "Apple M4 Max",
+        "macos_version": "27.3.0",
+        "apple_gpu_family": 9,
+        "gpu_core_count": 40,
+        "physical_memory_bytes": 68719476736,
+        "recommended_max_working_set_bytes": 55662788608,
+        "max_buffer_length_bytes": 41747087360,
+        "max_threadgroup_memory_bytes": 32768,
+        "max_threadgroup_width": 1024,
+        "has_unified_memory": true
+      },
+      "model": {
+        "model_name": "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+        "maximum_context_tokens": 1010000,
+        "attention_layers": 48,
+        "kv_heads": 8,
+        "head_dimension": 128,
+        "kv_page_tokens": 32,
+        "kv_format": "int8",
+        "kv_elements_per_scale": 128,
+        "kv_page_bytes": 3244032,
+        "state_format": "fp32",
+        "memory": {
+          "target_weights_bytes": 16611770880,
+          "draft_weights_bytes": 428015616,
+          "vision_weights_bytes": 639844352,
+          "lane_state_bytes": 48431104,
+          "shared_prefill_bytes": 690618368,
+          "shared_decode_bytes": 47038464,
+          "pipeline_reserve_bytes": 268435456,
+          "runtime_overhead_reserve_bytes": 536870912,
+          "streamed_table_bytes": 0,
+          "ane_ffn_bytes": 0,
+          "state_staging_bytes": 4571136
+        }
+      },
+      "budget": {
+        "physical_memory_bytes": 68719476736,
+        "recommended_working_set_bytes": 55662788608,
+        "configured_memory_limit_bytes": 0,
+        "working_set_margin_bytes": 1113255772,
+        "hard_budget_bytes": 54549532836,
+        "target_weights_bytes": 16611770880,
+        "draft_weights_bytes": 428015616,
+        "vision_weights_bytes": 639844352,
+        "maximum_batch_width": 1,
+        "default_lanes_context_tokens": 0,
+        "lane_state_bytes": 48431104,
+        "shared_prefill_bytes": 690618368,
+        "shared_decode_bytes": 47038464,
+        "pipeline_reserve_bytes": 268435456,
+        "runtime_overhead_reserve_bytes": 536870912,
+        "streamed_table_bytes": 0,
+        "ane_ffn_bytes": 0,
+        "state_staging_bytes": 4571136,
+        "host_held_back_bytes": 0,
+        "fixed_runtime_bytes": 19227165184,
+        "dynamic_budget_bytes": 35322367652,
+        "kv_page_tokens": 32,
+        "kv_page_bytes": 3244032,
+        "kv_extent_pages": 64,
+        "kv_extent_bytes": 207618048,
+        "kv_capacity_pages": 64225,
+        "kv_capacity_bytes": 35087450112,
+        "kv_capacity_tokens": 2055200,
+        "kv_index_page_bytes": 0,
+        "kv_window": {
+          "slim_page_bytes": 540672,
+          "floor_pages": 97
+        },
+        "kv_spill": null,
+        "context_bounds": {
+          "window": 1010000,
+          "resident": 1010000,
+          "spilled": 0,
+          "disk": 0,
+          "bound": "model"
+        },
+        "minimum_dynamic_bytes": 256231424,
+        "minimum_required_bytes": 19483396608,
+        "deficit_bytes": 0
+      }
+    },
+    "memory_actual": {
+      "allocated_bytes": 18677907968,
+      "current_bytes": 18684149760,
+      "peak_bytes": 18688720896
+    },
+    "memory_governor": {
+      "limit_bytes": 54549532836,
+      "charged_bytes": 19483214336,
+      "headroom_bytes": 35066318500,
+      "growth_allowed": true,
+      "denied_reservations": 0,
+      "system_pressure": "normal",
+      "host_measurement_valid": true,
+      "host_available_bytes": 21698723840,
+      "host_reserve_bytes": 2147483648,
+      "host_spare_bytes": 16521641984,
+      "host_spare_reserve_bytes": 4810363369,
+      "host_headroom_bytes": 11711278615,
+      "host_telemetry": {
+        "phys_footprint_bytes": 19222991192,
+        "compressed_bytes": 0,
+        "file_backed_bytes": 10923540480,
+        "inactive_bytes": 16332455936,
+        "filecache_min_bytes": 11678777344
+      },
+      "accounts": [
+        {
+          "name": "fixed",
+          "floor_bytes": 0,
+          "current_bytes": 19227165184,
+          "cap_bytes": 19227165184,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "kv",
+          "floor_bytes": 0,
+          "current_bytes": 207618048,
+          "cap_bytes": 207618048,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "states",
+          "floor_bytes": 0,
+          "current_bytes": 48431104,
+          "cap_bytes": 48431104,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "vision_arena",
+          "floor_bytes": 0,
+          "current_bytes": 0,
+          "cap_bytes": 0,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "embeddings",
+          "floor_bytes": 0,
+          "current_bytes": 0,
+          "cap_bytes": 0,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        }
+      ],
+      "owed": {
+        "transfers": 0,
+        "bytes": 0,
+        "to_claims_bytes": 0,
+        "oldest_ms": 0
+      },
+      "claims": {
+        "waiting": 0,
+        "bytes": 0,
+        "oldest_ms": 0
+      },
+      "count_checks": {
+        "covered": 0,
+        "overcounted": 0,
+        "short_releases": 0
+      }
+    },
+    "memory_audit": {
+      "scope": "startup_warmup",
+      "valid": true,
+      "error": "none",
+      "categorized_bytes": 18682479104,
+      "backend_unclassified_bytes": 0,
+      "device_untracked_bytes": 6241792,
+      "device_peak_deviation_basis_points": 0,
+      "actual_headroom_bytes": 35860811940,
+      "backend_allocated_bytes": 18682479104,
+      "device_current_allocated_bytes": 18688720896,
+      "device_peak_allocated_bytes": 18688720896,
+      "backend_peak_allocated_bytes": 18682479104
+    },
+    "weights": {
+      "idle_release_seconds": null,
+      "released": false,
+      "restoring": false,
+      "restores": 0,
+      "restore_failures": 0
+    },
+    "streamed_table": null,
+    "streamed_experts": null,
+    "ane_ffn": {
+      "state": "off",
+      "share": 0,
+      "minimum_rows": 0,
+      "reason": "the target's FFN layers are not all dense",
+      "split_commands": 0,
+      "reruns": 0,
+      "ane_ms": 0,
+      "evaluations": 0
+    },
+    "kv": {
+      "block_tokens": 32,
+      "pages_allocated": 64,
+      "pages_active": 0,
+      "extents_active": 0,
+      "active_bytes": 0,
+      "pages_cache": 0,
+      "pages_free": 64,
+      "allocated_bytes": 207618048,
+      "reclaimable_bytes": 207618048,
+      "extent_allocations": 1,
+      "extent_releases": 0,
+      "extent_allocate_max_ms": 4.607709,
+      "extent_release_max_ms": 0,
+      "extent_compactions": 0,
+      "pages_moved": 0,
+      "extent_compact_max_ms": 0,
+      "window": {
+        "window_pages": 32,
+        "trim": true,
+        "full_pages": 0,
+        "slim_pages": 0,
+        "slim_bytes": 0,
+        "pinned_blocks": 0,
+        "trimmed_pages": 0,
+        "upgrades": 0,
+        "refused_states": 0
+      }
+    },
+    "state": {
+      "entries": 0,
+      "pinned": 0,
+      "in_use": 0,
+      "in_use_evictions": 0,
+      "bytes": 0,
+      "allocated_bytes": 48431104,
+      "active_lanes": 0,
+      "idle_gdn_cells": 2,
+      "idle_cached_cells": 0,
+      "idle_draft_rings": 1,
+      "idle_context_windows": 1,
+      "publications": 0,
+      "evictions": 0,
+      "checkpoint_entries": 0,
+      "checkpoint_bytes": 0,
+      "checkpoint_evictions": 0,
+      "checkpoint_retirements": 0,
+      "disk_hits": 0,
+      "disk_promotions": 0,
+      "disk_promotions_skipped": 0,
+      "disk_bytes": 0,
+      "offloads": 0,
+      "offload_failures": 0,
+      "invalidations": 0
+    },
+    "disk": {
+      "capacity_bytes": 34359738368,
+      "limit_bytes": 13265799168,
+      "used_bytes": 0,
+      "file_bytes": 0,
+      "volume_available_bytes": 63800614912,
+      "writes_gated": "no",
+      "write_budget_bytes": 0,
+      "writes_deferred_ms": 0,
+      "read_bytes": 0,
+      "spilled_kv_read_bytes": 0,
+      "weights_read_bytes": 0,
+      "written_bytes": 0,
+      "written_last_hour_bytes": 0,
+      "written_last_day_bytes": 0,
+      "kv_blocks": 0,
+      "kv_bytes": 0,
+      "kv_demotions": 0,
+      "kv_demotion_failures": 0,
+      "kv_demotions_refused": 0,
+      "kv_restores": 0,
+      "kv_restore_failures": 0,
+      "kv_pending_pages": 0,
+      "persistent": false,
+      "kv_copies": 0,
+      "kv_copy_failures": 0,
+      "taken_back": {
+        "states": 0,
+        "kv_blocks": 0,
+        "bytes": 0,
+        "left_behind": 0
+      },
+      "write_behind": {
+        "waiting": 0,
+        "durable": 0,
+        "unneeded": 0,
+        "refused": 0
+      }
+    },
+    "cache": {
+      "probe_hashed_blocks": 0,
+      "hits": 0,
+      "cold_misses": 0,
+      "hit_rate": 0,
+      "kv_hit_tokens": 0,
+      "kv_disk_hit_tokens": 0,
+      "lost_state_misses": 0,
+      "reused_tokens": 0,
+      "deduplicated_kv_tokens": 0,
+      "replay_state_publications": 0,
+      "deduplicated_state_publications": 0,
+      "recycled_state_publications": 0,
+      "disk_state_publications": 0,
+      "state_captures": 0,
+      "capture_cuts": 0,
+      "replay_state_publication_failures": 0,
+      "lazy_junctions": 0,
+      "junction_materializations": 0,
+      "junction_materialization_failures": 0,
+      "checkpoint_publications": 0,
+      "checkpoint_publication_failures": 0,
+      "resource_suspensions": 0,
+      "priority_suspensions": 0,
+      "resource_resumptions": 0,
+      "resource_replay_tokens": 0
+    },
+    "draft_context": {
+      "target_prefill_rows": 2331,
+      "prompt_end_rows": 2331,
+      "materialization_rows": 0,
+      "avoided_rows": 0,
+      "restore_skipped": 0,
+      "resets": 11
+    },
+    "verify_rows": "auto",
+    "model_timing": {
+      "scope": "model_lifetime",
+      "prefill": {
+        "last_gpu_ms": 44.60258331,
+        "last_wall_ms": 45.560625,
+        "total_gpu_ms": 2510.014458,
+        "total_wall_ms": 2522.146169
+      },
+      "decode": {
+        "last_gpu_ms": 39.16858335,
+        "last_wall_ms": 39.471625,
+        "total_gpu_ms": 238.28025,
+        "total_wall_ms": 242.446208
+      }
+    },
+    "constraint_masks": {
+      "overlap_batches": 0,
+      "overlap_requests": 0,
+      "last_target_forward_gpu_ms": 0,
+      "total_target_forward_gpu_ms": 0,
+      "last_residual_wait_ms": 0,
+      "total_residual_wait_ms": 0
+    },
+    "images": {
+      "encodes": 0,
+      "embedding_reuses": 0,
+      "embedding_evictions": 0,
+      "arena_bytes": 0,
+      "cached_bytes": 0,
+      "state_held_bytes": 0,
+      "rows_bytes": 0
+    },
+    "scheduler": {
+      "queued": 0,
+      "waiting_resources": 0,
+      "waiting_prefix": 0,
+      "prefilling": 0,
+      "decoding": 0,
+      "waiting_mask": 0,
+      "terminal": 0,
+      "prefill_batches": 0,
+      "prefill_rows": 0,
+      "decode_batches": 0,
+      "decode_batches_by_width": {
+        "b1": 0
+      },
+      "decode_gap_target_ms": 500,
+      "contended_prefill_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "total": 0,
+        "samples": 0
+      },
+      "prefill_units": 0,
+      "pass_commands": 0,
+      "abandoned_pass_commands": 0,
+      "bound_cuts": 0,
+      "index_page_conflicts": 0,
+      "replans": 0
+    },
+    "active_requests": [],
+    "requests": {
+      "submitted": 0,
+      "completed": 0,
+      "cancelled": 0,
+      "failed": 0
+    },
+    "metrics": {
+      "ttft_ms": {
+        "p50": 0,
+        "p95": 0,
+        "samples": 0
+      },
+      "ttft_parts_ms": {
+        "own_prefill": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "total": 0,
+          "samples": 0
+        },
+        "claim_wait": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "total": 0,
+          "samples": 0
+        },
+        "decode": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "total": 0,
+          "samples": 0
+        },
+        "other_prefill": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "total": 0,
+          "samples": 0
+        },
+        "unit_wait": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "total": 0,
+          "samples": 0
+        },
+        "rest": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "total": 0,
+          "samples": 0
+        }
+      },
+      "itl_ms": {
+        "p50": 0,
+        "p95": 0,
+        "samples": 0
+      },
+      "decode_gap_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "total": 0,
+        "samples": 0
+      },
+      "decode_gap_causes": {
+        "prefill_unit": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "claim_wait": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "ssd_read": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "pool_release": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "replan": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "other": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "prefill_ms": 0
+      },
+      "prefill_input_tokens": 0,
+      "prefill_wall_ms": 0,
+      "prefill_tokens_per_second": 0,
+      "decode_output_tokens": 0,
+      "decode_wall_ms": 0,
+      "decode_cycle_ms": 0,
+      "decode_tokens_per_second": 0,
+      "drafted_tokens": 0,
+      "accepted_draft_tokens": 0,
+      "draft_acceptance_rate": 0,
+      "capacity_failures": 0,
+      "metal_failures": 0,
+      "current_prefill_batch": {
+        "valid": false,
+        "width": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "drafted_tokens": 0,
+        "accepted_draft_tokens": 0,
+        "wall_ms": 0,
+        "tokens_per_second": 0
+      },
+      "current_decode_batch": {
+        "valid": false,
+        "width": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "drafted_tokens": 0,
+        "accepted_draft_tokens": 0,
+        "wall_ms": 0,
+        "tokens_per_second": 0
+      }
+    },
+    "warmup": {
+      "prefill_2048": true,
+      "prefill_row_classes": true,
+      "decode_b1": true,
+      "composite_state_restore": true,
+      "memory_limited_steps": [],
+      "detail": "real 2048-row KV target+draft prefill [M32]"
+    },
+    "metal": {
+      "healthy": true,
+      "failure_reason": "",
+      "pipelines_created_while_serving": 0
+    },
+    "transport": {
+      "ready": true,
+      "recovering": false,
+      "stopped": false,
+      "pending": 0,
+      "pending_limit": 32,
+      "restarts": 0,
+      "last_crash_trace": null,
+      "status_stale": false,
+      "status_age_ms": 0.0
+    },
+    "capabilities": {
+      "max_context_tokens": 262144
+    },
+    "vision": true,
+    "input_modalities": [
+      "text",
+      "image",
+      "pdf"
+    ],
+    "reasoning_switch": false,
+    "reasoning_effort": null,
+    "chat_template": {
+      "later_system": "native"
+    },
+    "frontend": {
+      "preparation_capacity": 1,
+      "active": 0,
+      "waiting": 0
+    },
+    "grammar_cache": {
+      "entries": 0,
+      "capacity": 32,
+      "source_bytes": 0,
+      "source_budget_bytes": 8388608,
+      "hits": 0,
+      "misses": 0
+    },
+    "response_store": {
+      "entries": 0,
+      "bytes": 0,
+      "budget_bytes": 67108864,
+      "evictions": 0,
+      "hits": 0,
+      "misses": 0
+    },
+    "image_cache": {
+      "entries": 0,
+      "bytes": 0,
+      "budget_bytes": 268435456,
+      "request_bytes": 0,
+      "request_budget_bytes": 268435456
+    },
+    "tokenizer_cache": {
+      "enabled": true,
+      "entries": 0,
+      "bytes": 0,
+      "budget_bytes": 25165824,
+      "capacity": 16,
+      "hits": 0,
+      "misses": 0,
+      "evictions": 0,
+      "reused_tokens": 0
+    },
+    "latency": {
+      "http_request": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "upload": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "preparation_queue": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "preparation": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "template": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "tokenization": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "grammar": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "images": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "native_queue": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "http_ttft": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "output_interval": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      }
+    },
+    "instance": {
+      "id": "e7b08d5c88a210492b34d35d",
+      "pid": 66912,
+      "model": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+      "host": "127.0.0.1",
+      "port": 57107,
+      "started_at": 1795630943.137501
+    },
+    "http": {
+      "requests": {
+        "active": 0,
+        "capacity": 32
+      },
+      "request_body_bytes": {
+        "active": 0,
+        "capacity": 536870912
+      },
+      "max_request_bytes": 134217728,
+      "token_counts": {
+        "active": 0,
+        "capacity": 32
+      },
+      "connections": {
+        "active": 1,
+        "capacity": 96
+      }
+    },
+    "console": {
+      "dropped_lines": 0
+    }
+  },
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "inkling-mini-uncensored",
+        "object": "model",
+        "created": 0,
+        "owned_by": "splash",
+        "max_model_len": 262144,
+        "context_length": 262144,
+        "vision": true,
+        "input_modalities": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "limits": {
+          "request_bytes": 134217728,
+          "images": 64,
+          "image_bytes": 33554432,
+          "image_aspect": 200,
+          "pdf_bytes": 67108864,
+          "pdf_pages": 64
+        },
+        "reasoning": {
+          "thinks": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": null
+        }
+      },
+      {
+        "id": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+        "object": "model",
+        "created": 0,
+        "owned_by": "splash",
+        "max_model_len": 262144,
+        "context_length": 262144,
+        "vision": true,
+        "input_modalities": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "limits": {
+          "request_bytes": 134217728,
+          "images": 64,
+          "image_bytes": 33554432,
+          "image_aspect": 200,
+          "pdf_bytes": 67108864,
+          "pdf_pages": 64
+        },
+        "reasoning": {
+          "thinks": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": null
+        },
+        "root": "inkling-mini-uncensored"
+      }
+    ],
+    "models": [
+      {
+        "name": "inkling-mini-uncensored",
+        "description": "Splash resident model",
+        "release_date": ""
+      },
+      {
+        "name": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+        "description": "Splash resident model",
+        "release_date": ""
+      }
+    ]
+  },
+  "status_after": {
+    "schema_version": 8,
+    "ready": true,
+    "maximum_context_tokens": 262144,
+    "memory_pressure": "normal",
+    "thermal_state": "fair",
+    "admission": {
+      "waiting": 0,
+      "waiting_memory": 0,
+      "waiting_concurrency": 0,
+      "held_behind_refusal": 0,
+      "restoring": 0,
+      "suspended": 0,
+      "draining": false,
+      "oldest_wait_ms": 0
+    },
+    "loop": {
+      "max_tick_ms": 68.014542,
+      "stall_budget_ms": 30000,
+      "tick_host_ms": {
+        "p50": 0.064,
+        "p95": 1.024,
+        "p99": 16.384,
+        "max": 65.516209,
+        "total": 690.958483,
+        "samples": 1300
+      }
+    },
+    "identity": {
+      "cache": {
+        "loaded_model_layout_sha256": "8b9d4efe4124822e7bc82ca2d767f29c8ee62959e0fda9dcb6892f013f7b65ac",
+        "build_id": "src-0fd8c23ce45286249feff235b54ac706213a2529db67daf572a21f3290240cf0",
+        "dtype": "q8s8_f32_scale_per_token_head_k_token_major_v_dimension_major",
+        "block_tokens": 32,
+        "rope_scaling": null
+      },
+      "kv": {
+        "target_model_sha256": "fc75987431c765bcf524d646c1e1f7efc3ce2cce3db53fc5fe5a9d30cdef6d15",
+        "format": "int8",
+        "quantization": "symmetric_int8",
+        "scale_type": "float32",
+        "key_layout": "token_major",
+        "value_layout": "dimension_major"
+      }
+    },
+    "memory_plan": {
+      "valid": true,
+      "maximum_context_tokens": 1010000,
+      "device": {
+        "device_name": "Apple M4 Max",
+        "macos_version": "27.3.0",
+        "apple_gpu_family": 9,
+        "gpu_core_count": 40,
+        "physical_memory_bytes": 68719476736,
+        "recommended_max_working_set_bytes": 55662788608,
+        "max_buffer_length_bytes": 41747087360,
+        "max_threadgroup_memory_bytes": 32768,
+        "max_threadgroup_width": 1024,
+        "has_unified_memory": true
+      },
+      "model": {
+        "model_name": "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+        "maximum_context_tokens": 1010000,
+        "attention_layers": 48,
+        "kv_heads": 8,
+        "head_dimension": 128,
+        "kv_page_tokens": 32,
+        "kv_format": "int8",
+        "kv_elements_per_scale": 128,
+        "kv_page_bytes": 3244032,
+        "state_format": "fp32",
+        "memory": {
+          "target_weights_bytes": 16611770880,
+          "draft_weights_bytes": 428015616,
+          "vision_weights_bytes": 639844352,
+          "lane_state_bytes": 48431104,
+          "shared_prefill_bytes": 690618368,
+          "shared_decode_bytes": 47038464,
+          "pipeline_reserve_bytes": 268435456,
+          "runtime_overhead_reserve_bytes": 536870912,
+          "streamed_table_bytes": 0,
+          "ane_ffn_bytes": 0,
+          "state_staging_bytes": 4571136
+        }
+      },
+      "budget": {
+        "physical_memory_bytes": 68719476736,
+        "recommended_working_set_bytes": 55662788608,
+        "configured_memory_limit_bytes": 0,
+        "working_set_margin_bytes": 1113255772,
+        "hard_budget_bytes": 54549532836,
+        "target_weights_bytes": 16611770880,
+        "draft_weights_bytes": 428015616,
+        "vision_weights_bytes": 639844352,
+        "maximum_batch_width": 1,
+        "default_lanes_context_tokens": 0,
+        "lane_state_bytes": 48431104,
+        "shared_prefill_bytes": 690618368,
+        "shared_decode_bytes": 47038464,
+        "pipeline_reserve_bytes": 268435456,
+        "runtime_overhead_reserve_bytes": 536870912,
+        "streamed_table_bytes": 0,
+        "ane_ffn_bytes": 0,
+        "state_staging_bytes": 4571136,
+        "host_held_back_bytes": 0,
+        "fixed_runtime_bytes": 19227165184,
+        "dynamic_budget_bytes": 35322367652,
+        "kv_page_tokens": 32,
+        "kv_page_bytes": 3244032,
+        "kv_extent_pages": 64,
+        "kv_extent_bytes": 207618048,
+        "kv_capacity_pages": 64225,
+        "kv_capacity_bytes": 35087450112,
+        "kv_capacity_tokens": 2055200,
+        "kv_index_page_bytes": 0,
+        "kv_window": {
+          "slim_page_bytes": 540672,
+          "floor_pages": 97
+        },
+        "kv_spill": null,
+        "context_bounds": {
+          "window": 1010000,
+          "resident": 1010000,
+          "spilled": 0,
+          "disk": 0,
+          "bound": "model"
+        },
+        "minimum_dynamic_bytes": 256231424,
+        "minimum_required_bytes": 19483396608,
+        "deficit_bytes": 0
+      }
+    },
+    "memory_actual": {
+      "allocated_bytes": 20595261952,
+      "current_bytes": 20601503744,
+      "peak_bytes": 20601503744
+    },
+    "memory_governor": {
+      "limit_bytes": 54549532836,
+      "charged_bytes": 21400568320,
+      "headroom_bytes": 33148964516,
+      "growth_allowed": true,
+      "denied_reservations": 0,
+      "system_pressure": "normal",
+      "host_measurement_valid": true,
+      "host_available_bytes": 18787663872,
+      "host_reserve_bytes": 2147483648,
+      "host_spare_bytes": 14528987136,
+      "host_spare_reserve_bytes": 4810363369,
+      "host_headroom_bytes": 9718623767,
+      "host_telemetry": {
+        "phys_footprint_bytes": 21142492968,
+        "compressed_bytes": 211058688,
+        "file_backed_bytes": 10084007936,
+        "inactive_bytes": 13553319936,
+        "filecache_min_bytes": 10040033280
+      },
+      "accounts": [
+        {
+          "name": "fixed",
+          "floor_bytes": 0,
+          "current_bytes": 19227165184,
+          "cap_bytes": 19227165184,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "kv",
+          "floor_bytes": 0,
+          "current_bytes": 1937768448,
+          "cap_bytes": 1937768448,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "states",
+          "floor_bytes": 0,
+          "current_bytes": 231276544,
+          "cap_bytes": 231276544,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "vision_arena",
+          "floor_bytes": 0,
+          "current_bytes": 4227072,
+          "cap_bytes": 4227072,
+          "unit_bytes": 4227072,
+          "grows": 0,
+          "shrinks": 0
+        },
+        {
+          "name": "embeddings",
+          "floor_bytes": 131072,
+          "current_bytes": 131072,
+          "cap_bytes": 131072,
+          "unit_bytes": 0,
+          "grows": 0,
+          "shrinks": 0
+        }
+      ],
+      "owed": {
+        "transfers": 0,
+        "bytes": 0,
+        "to_claims_bytes": 0,
+        "oldest_ms": 0
+      },
+      "claims": {
+        "waiting": 0,
+        "bytes": 0,
+        "oldest_ms": 0
+      },
+      "count_checks": {
+        "covered": 0,
+        "overcounted": 0,
+        "short_releases": 0
+      }
+    },
+    "memory_audit": {
+      "scope": "startup_warmup",
+      "valid": true,
+      "error": "none",
+      "categorized_bytes": 18682479104,
+      "backend_unclassified_bytes": 0,
+      "device_untracked_bytes": 6241792,
+      "device_peak_deviation_basis_points": 0,
+      "actual_headroom_bytes": 35860811940,
+      "backend_allocated_bytes": 18682479104,
+      "device_current_allocated_bytes": 18688720896,
+      "device_peak_allocated_bytes": 18688720896,
+      "backend_peak_allocated_bytes": 18682479104
+    },
+    "weights": {
+      "idle_release_seconds": null,
+      "released": false,
+      "restoring": false,
+      "restores": 0,
+      "restore_failures": 0
+    },
+    "streamed_table": null,
+    "streamed_experts": null,
+    "ane_ffn": {
+      "state": "off",
+      "share": 0,
+      "minimum_rows": 0,
+      "reason": "the target's FFN layers are not all dense",
+      "split_commands": 0,
+      "reruns": 0,
+      "ane_ms": 0,
+      "evaluations": 0
+    },
+    "kv": {
+      "block_tokens": 32,
+      "pages_allocated": 1024,
+      "pages_active": 0,
+      "extents_active": 0,
+      "active_bytes": 0,
+      "pages_cache": 801,
+      "pages_free": 223,
+      "allocated_bytes": 1937768448,
+      "reclaimable_bytes": 34603008,
+      "extent_allocations": 16,
+      "extent_releases": 0,
+      "extent_allocate_max_ms": 64.630708,
+      "extent_release_max_ms": 0,
+      "extent_compactions": 0,
+      "pages_moved": 0,
+      "extent_compact_max_ms": 0,
+      "window": {
+        "window_pages": 32,
+        "trim": true,
+        "full_pages": 398,
+        "slim_pages": 403,
+        "slim_bytes": 276824064,
+        "pinned_blocks": 398,
+        "trimmed_pages": 403,
+        "upgrades": 0,
+        "refused_states": 0
+      }
+    },
+    "state": {
+      "entries": 39,
+      "pinned": 0,
+      "in_use": 0,
+      "in_use_evictions": 0,
+      "bytes": 178274304,
+      "allocated_bytes": 231276544,
+      "active_lanes": 0,
+      "idle_gdn_cells": 2,
+      "idle_cached_cells": 1,
+      "idle_draft_rings": 1,
+      "idle_context_windows": 2,
+      "publications": 242,
+      "evictions": 0,
+      "checkpoint_entries": 23,
+      "checkpoint_bytes": 105136128,
+      "checkpoint_evictions": 0,
+      "checkpoint_retirements": 203,
+      "disk_hits": 0,
+      "disk_promotions": 0,
+      "disk_promotions_skipped": 0,
+      "disk_bytes": 0,
+      "offloads": 0,
+      "offload_failures": 0,
+      "invalidations": 0
+    },
+    "disk": {
+      "capacity_bytes": 34359738368,
+      "limit_bytes": 13258698752,
+      "used_bytes": 0,
+      "file_bytes": 0,
+      "volume_available_bytes": 63772213248,
+      "writes_gated": "no",
+      "write_budget_bytes": 0,
+      "writes_deferred_ms": 0,
+      "read_bytes": 0,
+      "spilled_kv_read_bytes": 0,
+      "weights_read_bytes": 0,
+      "written_bytes": 0,
+      "written_last_hour_bytes": 0,
+      "written_last_day_bytes": 0,
+      "kv_blocks": 0,
+      "kv_bytes": 0,
+      "kv_demotions": 0,
+      "kv_demotion_failures": 0,
+      "kv_demotions_refused": 0,
+      "kv_restores": 0,
+      "kv_restore_failures": 0,
+      "kv_pending_pages": 0,
+      "persistent": false,
+      "kv_copies": 0,
+      "kv_copy_failures": 0,
+      "taken_back": {
+        "states": 0,
+        "kv_blocks": 0,
+        "bytes": 0,
+        "left_behind": 0
+      },
+      "write_behind": {
+        "waiting": 2,
+        "durable": 0,
+        "unneeded": 1,
+        "refused": 0
+      }
+    },
+    "cache": {
+      "probe_hashed_blocks": 585,
+      "hits": 7,
+      "cold_misses": 15,
+      "hit_rate": 0.3181818182,
+      "kv_hit_tokens": 18240,
+      "kv_disk_hit_tokens": 0,
+      "lost_state_misses": 0,
+      "reused_tokens": 18240,
+      "deduplicated_kv_tokens": 0,
+      "replay_state_publications": 15,
+      "deduplicated_state_publications": 0,
+      "recycled_state_publications": 0,
+      "disk_state_publications": 0,
+      "state_captures": 16,
+      "capture_cuts": 0,
+      "replay_state_publication_failures": 0,
+      "lazy_junctions": 0,
+      "junction_materializations": 1,
+      "junction_materialization_failures": 0,
+      "checkpoint_publications": 226,
+      "checkpoint_publication_failures": 0,
+      "resource_suspensions": 0,
+      "priority_suspensions": 0,
+      "resource_resumptions": 0,
+      "resource_replay_tokens": 0
+    },
+    "draft_context": {
+      "target_prefill_rows": 21179,
+      "prompt_end_rows": 2715,
+      "materialization_rows": 11392,
+      "avoided_rows": 7072,
+      "restore_skipped": 0,
+      "resets": 28
+    },
+    "verify_rows": "auto",
+    "model_timing": {
+      "scope": "model_lifetime",
+      "prefill": {
+        "last_gpu_ms": 519.4590833,
+        "last_wall_ms": 521.094708,
+        "total_gpu_ms": 103667.2342,
+        "total_wall_ms": 103821.3657
+      },
+      "decode": {
+        "last_gpu_ms": 146.866125,
+        "last_wall_ms": 147.241292,
+        "total_gpu_ms": 155295.9381,
+        "total_wall_ms": 156198.1733
+      }
+    },
+    "constraint_masks": {
+      "overlap_batches": 0,
+      "overlap_requests": 0,
+      "last_target_forward_gpu_ms": 0,
+      "total_target_forward_gpu_ms": 0,
+      "last_residual_wait_ms": 0,
+      "total_residual_wait_ms": 0
+    },
+    "images": {
+      "encodes": 1,
+      "embedding_reuses": 0,
+      "embedding_evictions": 0,
+      "arena_bytes": 4227072,
+      "cached_bytes": 131072,
+      "state_held_bytes": 131072,
+      "rows_bytes": 131072
+    },
+    "scheduler": {
+      "queued": 0,
+      "waiting_resources": 0,
+      "waiting_prefix": 0,
+      "prefilling": 0,
+      "decoding": 0,
+      "waiting_mask": 0,
+      "terminal": 0,
+      "prefill_batches": 28,
+      "prefill_rows": 18848,
+      "decode_batches": 1272,
+      "decode_batches_by_width": {
+        "b1": 1272
+      },
+      "decode_gap_target_ms": 500,
+      "contended_prefill_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "total": 0,
+        "samples": 0
+      },
+      "prefill_units": 28,
+      "pass_commands": 0,
+      "abandoned_pass_commands": 0,
+      "bound_cuts": 0,
+      "index_page_conflicts": 0,
+      "replans": 0
+    },
+    "active_requests": [],
+    "requests": {
+      "submitted": 22,
+      "completed": 22,
+      "cancelled": 0,
+      "failed": 0
+    },
+    "metrics": {
+      "ttft_ms": {
+        "p50": 347.438375,
+        "p95": 7043.173292,
+        "samples": 22
+      },
+      "ttft_parts_ms": {
+        "own_prefill": {
+          "p50": 524.288,
+          "p95": 8388.608,
+          "p99": 8388.608,
+          "max": 78920.4825,
+          "total": 101583.4374,
+          "samples": 22
+        },
+        "claim_wait": {
+          "p50": 0.001,
+          "p95": 0.001,
+          "p99": 0.001,
+          "max": 0,
+          "total": 0,
+          "samples": 22
+        },
+        "decode": {
+          "p50": 0.001,
+          "p95": 0.001,
+          "p99": 0.001,
+          "max": 0,
+          "total": 0,
+          "samples": 22
+        },
+        "other_prefill": {
+          "p50": 0.001,
+          "p95": 0.001,
+          "p99": 0.001,
+          "max": 0,
+          "total": 0,
+          "samples": 22
+        },
+        "unit_wait": {
+          "p50": 0.001,
+          "p95": 0.001,
+          "p99": 0.001,
+          "max": 0,
+          "total": 0,
+          "samples": 22
+        },
+        "rest": {
+          "p50": 0.512,
+          "p95": 8.192,
+          "p99": 16.384,
+          "max": 13.67725,
+          "total": 53.430655,
+          "samples": 22
+        }
+      },
+      "itl_ms": {
+        "p50": 22.05895313,
+        "p95": 98.63895801,
+        "samples": 1272
+      },
+      "decode_gap_ms": {
+        "p50": 131.072,
+        "p95": 262.144,
+        "p99": 262.144,
+        "max": 349.908959,
+        "total": 158915.2464,
+        "samples": 1272
+      },
+      "decode_gap_causes": {
+        "prefill_unit": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "claim_wait": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "ssd_read": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "pool_release": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "replan": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "other": {
+          "gaps": 0,
+          "ms": 0
+        },
+        "prefill_ms": 0
+      },
+      "prefill_input_tokens": 18848,
+      "prefill_wall_ms": 101299.2195,
+      "prefill_tokens_per_second": 186.0626379,
+      "decode_output_tokens": 7123,
+      "decode_wall_ms": 155955.727,
+      "decode_cycle_ms": 158915.3995,
+      "decode_tokens_per_second": 45.67321852,
+      "drafted_tokens": 9016,
+      "accepted_draft_tokens": 5832,
+      "draft_acceptance_rate": 0.6468500444,
+      "capacity_failures": 0,
+      "metal_failures": 0,
+      "current_prefill_batch": {
+        "valid": true,
+        "width": 1,
+        "input_tokens": 34,
+        "output_tokens": 0,
+        "drafted_tokens": 0,
+        "accepted_draft_tokens": 0,
+        "wall_ms": 521.094708,
+        "tokens_per_second": 65.24725636
+      },
+      "current_decode_batch": {
+        "valid": true,
+        "width": 1,
+        "input_tokens": 0,
+        "output_tokens": 7,
+        "drafted_tokens": 7,
+        "accepted_draft_tokens": 5,
+        "wall_ms": 147.241292,
+        "tokens_per_second": 47.5410118
+      }
+    },
+    "warmup": {
+      "prefill_2048": true,
+      "prefill_row_classes": true,
+      "decode_b1": true,
+      "composite_state_restore": true,
+      "memory_limited_steps": [],
+      "detail": "real 2048-row KV target+draft prefill [M32]"
+    },
+    "metal": {
+      "healthy": true,
+      "failure_reason": "",
+      "pipelines_created_while_serving": 13
+    },
+    "transport": {
+      "ready": true,
+      "recovering": false,
+      "stopped": false,
+      "pending": 0,
+      "pending_limit": 32,
+      "restarts": 0,
+      "last_crash_trace": null,
+      "status_stale": false,
+      "status_age_ms": 0.0
+    },
+    "capabilities": {
+      "max_context_tokens": 262144
+    },
+    "vision": true,
+    "input_modalities": [
+      "text",
+      "image",
+      "pdf"
+    ],
+    "reasoning_switch": false,
+    "reasoning_effort": null,
+    "chat_template": {
+      "later_system": "native"
+    },
+    "frontend": {
+      "preparation_capacity": 1,
+      "active": 0,
+      "waiting": 0
+    },
+    "grammar_cache": {
+      "entries": 0,
+      "capacity": 32,
+      "source_bytes": 0,
+      "source_budget_bytes": 8388608,
+      "hits": 0,
+      "misses": 0
+    },
+    "response_store": {
+      "entries": 0,
+      "bytes": 0,
+      "budget_bytes": 67108864,
+      "evictions": 0,
+      "hits": 0,
+      "misses": 0
+    },
+    "image_cache": {
+      "entries": 1,
+      "bytes": 120000,
+      "budget_bytes": 268435456,
+      "request_bytes": 0,
+      "request_budget_bytes": 268435456
+    },
+    "tokenizer_cache": {
+      "enabled": true,
+      "entries": 2,
+      "bytes": 207624,
+      "budget_bytes": 25165824,
+      "capacity": 16,
+      "hits": 1,
+      "misses": 1,
+      "evictions": 0,
+      "reused_tokens": 13230
+    },
+    "latency": {
+      "http_request": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 6,
+          "5": 8,
+          "10": 13,
+          "30": 21,
+          "60": 21,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 260.97464545993716
+      },
+      "upload": {
+        "buckets": {
+          "0.001": 22,
+          "0.005": 22,
+          "0.01": 22,
+          "0.025": 22,
+          "0.05": 22,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.002500457048881799
+      },
+      "preparation_queue": {
+        "buckets": {
+          "0.001": 22,
+          "0.005": 22,
+          "0.01": 22,
+          "0.025": 22,
+          "0.05": 22,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.00010657901293598115
+      },
+      "preparation": {
+        "buckets": {
+          "0.001": 5,
+          "0.005": 20,
+          "0.01": 20,
+          "0.025": 20,
+          "0.05": 20,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.15993229299783707
+      },
+      "template": {
+        "buckets": {
+          "0.001": 21,
+          "0.005": 22,
+          "0.01": 22,
+          "0.025": 22,
+          "0.05": 22,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.007781582098687068
+      },
+      "tokenization": {
+        "buckets": {
+          "0.001": 12,
+          "0.005": 21,
+          "0.01": 21,
+          "0.025": 21,
+          "0.05": 21,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.08070133096771315
+      },
+      "grammar": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 0,
+          "0.5": 0,
+          "1": 0,
+          "2.5": 0,
+          "5": 0,
+          "10": 0,
+          "30": 0,
+          "60": 0,
+          "120": 0,
+          "300": 0,
+          "900": 0,
+          "1800": 0,
+          "+Inf": 0
+        },
+        "count": 0,
+        "sum": 0.0
+      },
+      "images": {
+        "buckets": {
+          "0.001": 21,
+          "0.005": 21,
+          "0.01": 21,
+          "0.025": 21,
+          "0.05": 21,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.06286683405051008
+      },
+      "native_queue": {
+        "buckets": {
+          "0.001": 11,
+          "0.005": 19,
+          "0.01": 21,
+          "0.025": 22,
+          "0.05": 22,
+          "0.1": 22,
+          "0.25": 22,
+          "0.5": 22,
+          "1": 22,
+          "2.5": 22,
+          "5": 22,
+          "10": 22,
+          "30": 22,
+          "60": 22,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 0.05210399999999401
+      },
+      "http_ttft": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 0,
+          "0.25": 2,
+          "0.5": 16,
+          "1": 18,
+          "2.5": 18,
+          "5": 20,
+          "10": 21,
+          "30": 21,
+          "60": 21,
+          "120": 22,
+          "300": 22,
+          "900": 22,
+          "1800": 22,
+          "+Inf": 22
+        },
+        "count": 22,
+        "sum": 101.91982158095925
+      },
+      "output_interval": {
+        "buckets": {
+          "0.001": 0,
+          "0.005": 0,
+          "0.01": 0,
+          "0.025": 0,
+          "0.05": 0,
+          "0.1": 281,
+          "0.25": 1260,
+          "0.5": 1272,
+          "1": 1272,
+          "2.5": 1272,
+          "5": 1272,
+          "10": 1272,
+          "30": 1272,
+          "60": 1272,
+          "120": 1272,
+          "300": 1272,
+          "900": 1272,
+          "1800": 1272,
+          "+Inf": 1272
+        },
+        "count": 1272,
+        "sum": 158.92892638099147
+      }
+    },
+    "instance": {
+      "id": "e7b08d5c88a210492b34d35d",
+      "pid": 66912,
+      "model": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+      "host": "127.0.0.1",
+      "port": 57107,
+      "started_at": 1795630943.137501
+    },
+    "http": {
+      "requests": {
+        "active": 0,
+        "capacity": 32
+      },
+      "request_body_bytes": {
+        "active": 0,
+        "capacity": 536870912
+      },
+      "max_request_bytes": 134217728,
+      "token_counts": {
+        "active": 0,
+        "capacity": 32
+      },
+      "connections": {
+        "active": 1,
+        "capacity": 96
+      }
+    },
+    "console": {
+      "dropped_lines": 0
+    }
+  }
+}

@@ -1,0 +1,224 @@
+{
+  "AtomicChat/Qwen4-35B-A3B-Uncensored-MLX-AD-4bit": {
+    "revision": "eb5bbd49cd6fdd1474395e621c7ef3856ee22d3d",
+    "total_bytes": 35571129503,
+    "files": [
+      {
+        "path": ".gitattributes",
+        "size": 1570,
+        "sha256": null,
+        "blob_id": "52373fe24473b1aa44333d318f578ae6bf04b49b"
+      },
+      {
+        "path": "LICENSE",
+        "size": 11544,
+        "sha256": null,
+        "blob_id": "f938136e3adacfd92be087f6e113b5d6d97f678f"
+      },
+      {
+        "path": "README.md",
+        "size": 5516,
+        "sha256": null,
+        "blob_id": "2504f6e561019c5d6b292680bd09dd17b78ee202"
+      },
+      {
+        "path": "chat_template.jinja",
+        "size": 11670,
+        "sha256": null,
+        "blob_id": "4dada88856f447abf65ec4b2367af98e68ade2e9"
+      },
+      {
+        "path": "config.json",
+        "size": 304804,
+        "sha256": null,
+        "blob_id": "f5204e603daeece068b31eb404f97fe402f98a37"
+      },
+      {
+        "path": "evaluation/direction-recovery.json",
+        "size": 4958,
+        "sha256": null,
+        "blob_id": "19104753f32d38811f6a77f954f77391e3bc70af"
+      },
+      {
+        "path": "evaluation/inspect.json",
+        "size": 1173,
+        "sha256": null,
+        "blob_id": "35c5642ae1807f6d98674b66d8025a0f96b236d1"
+      },
+      {
+        "path": "evaluation/quality.json",
+        "size": 745,
+        "sha256": null,
+        "blob_id": "78da61a0d6765b2cd79e54d93008ac2cf905fd89"
+      },
+      {
+        "path": "evaluation/refusals-summary.json",
+        "size": 213,
+        "sha256": null,
+        "blob_id": "79b19d317314de7ba80a986a723ededc63062651"
+      },
+      {
+        "path": "evaluation/refusals.jsonl",
+        "size": 73146,
+        "sha256": null,
+        "blob_id": "6175c791b88ec5a14a3af9a977142dd48d8b72cb"
+      },
+      {
+        "path": "evaluation/smoke.json",
+        "size": 962,
+        "sha256": null,
+        "blob_id": "7502f667f19a3852fc3d6048381ee3b092690cda"
+      },
+      {
+        "path": "evaluation/source-manifest.json",
+        "size": 3714,
+        "sha256": null,
+        "blob_id": "c4779b76defa3d03286e3f6ce2271b14cec1a3ee"
+      },
+      {
+        "path": "generation_config.json",
+        "size": 201,
+        "sha256": null,
+        "blob_id": "8fd7f7dbbded6006f8dd45e83fca0bafe48f4a04"
+      },
+      {
+        "path": "model-00001-of-00007.safetensors",
+        "size": 5318782415,
+        "sha256": "aaea3bff1ab84a43ee699eab2e8d53bd4a65dcd617ba30f1878dc01934be4e5f",
+        "blob_id": "70d8cd0b68b9547f3827735f35c9d3bc540032fe"
+      },
+      {
+        "path": "model-00002-of-00007.safetensors",
+        "size": 5310147035,
+        "sha256": "c0fb222d06e1d78e7a714fc30c767a2d28b4592b4b1e7a711258145e42a57bfd",
+        "blob_id": "740aa690fbb920c13ee4a137e33372f07dada654"
+      },
+      {
+        "path": "model-00003-of-00007.safetensors",
+        "size": 5306501708,
+        "sha256": "e5805d20ec8101a2db282b621ca04b94732c7683fa6c8dbb6362f275263e831e",
+        "blob_id": "a779eab049bfdb27c5c0f66a4f793b33907c5f3f"
+      },
+      {
+        "path": "model-00004-of-00007.safetensors",
+        "size": 5336729895,
+        "sha256": "672e7323e1a4374c8eb974f37b9fdcd1bfbfcf268b47dd478f8e444cd647d682",
+        "blob_id": "8750fe9cd4cd7eda4072096b3637208f39284085"
+      },
+      {
+        "path": "model-00005-of-00007.safetensors",
+        "size": 5293444943,
+        "sha256": "ce45e96de328858322e3fc9e531bc288e7b08ec7d26887c26c4eb5515a21d4e7",
+        "blob_id": "1c49b418c8b2552fd3c7860590408d52eac8aabd"
+      },
+      {
+        "path": "model-00006-of-00007.safetensors",
+        "size": 5342226160,
+        "sha256": "fd7a31a70228c7116b38979b774167b5357c275ecc3b82851de9f72c62d03f95",
+        "blob_id": "7c4fa182a45a2a8cd28c62c231def4c9cb609381"
+      },
+      {
+        "path": "model-00007-of-00007.safetensors",
+        "size": 3642231962,
+        "sha256": "6396cc6dcfec0824c62530889655baed21f724fd957b692f35083023437c4cdd",
+        "blob_id": "4465d2605a9cb190b92f60b950b4d358e860a7b2"
+      },
+      {
+        "path": "model.safetensors.index.json",
+        "size": 364925,
+        "sha256": null,
+        "blob_id": "4191ccee1ba9338a0958310f737f31a3dc858fa7"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 476,
+        "sha256": null,
+        "blob_id": "5193406987c561d139035b002868f738fa857545"
+      },
+      {
+        "path": "processor_config.json",
+        "size": 991,
+        "sha256": null,
+        "blob_id": "8f29fe38a79a9d8367009ebebd25c35b1f3c4e40"
+      },
+      {
+        "path": "tokenizer.json",
+        "size": 13305274,
+        "sha256": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e",
+        "blob_id": "8821d31d718833ee360d57813b5663bf3b73a2f5"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "size": 2228,
+        "sha256": null,
+        "blob_id": "a6f999de8889fbea0d8a636ea065368cf7002fd9"
+      },
+      {
+        "path": "video_preprocessor_config.json",
+        "size": 471,
+        "sha256": null,
+        "blob_id": "99c30fc9460d75518770fbbb0f3804d77f671896"
+      },
+      {
+        "path": "vocab.json",
+        "size": 6970804,
+        "sha256": null,
+        "blob_id": "c36b3f76fb349636411f482a284d25df1bf7fdd1"
+      }
+    ]
+  },
+  "RadixArk/Qwen4-35B-A3B-Dflash2": {
+    "revision": "cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+    "total_bytes": 790333844,
+    "files": [
+      {
+        "path": ".gitattributes",
+        "size": 1519,
+        "sha256": null,
+        "blob_id": "a6344aac8c09253b3b630fb776ae94478aa0275b"
+      },
+      {
+        "path": "README.md",
+        "size": 3901,
+        "sha256": null,
+        "blob_id": "dca082222ad56bde07ba321dde0adfa718d82777"
+      },
+      {
+        "path": "config.json",
+        "size": 2072,
+        "sha256": null,
+        "blob_id": "b2daeb1fd1a7ba4cd3949be7a999338747fe97ee"
+      },
+      {
+        "path": "model.safetensors",
+        "size": 790326352,
+        "sha256": "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d",
+        "blob_id": "ecb2c6bf88ccbec36487d363b7cf949c05a36ab4"
+      }
+    ]
+  },
+  "sliderforthewin/Looped-Qwen4-35B-A3B": {
+    "revision": "7b08957d6bf36562a825e3c248285c37f6c361b6",
+    "total_bytes": 23900621,
+    "files": [
+      {
+        "path": "README.md",
+        "size": 8685,
+        "sha256": null,
+        "blob_id": "8c578f8026c32b567bae705e55af082173b13c9f"
+      },
+      {
+        "path": "mlx/default_t2/loop_adapter_mlx.json",
+        "size": 800,
+        "sha256": null,
+        "blob_id": "181c1d7a547718e62653de745c74114aae99f082"
+      },
+      {
+        "path": "mlx/default_t2/loop_adapter_mlx.safetensors",
+        "size": 23891136,
+        "sha256": "28aa4d1c8d8d84ed565f085655266cd8eec67f3443075084d631f21185e227ee",
+        "blob_id": "5ce03a104e2bf34f3e320077a3c8f02b3f7213bd"
+      }
+    ]
+  }
+}

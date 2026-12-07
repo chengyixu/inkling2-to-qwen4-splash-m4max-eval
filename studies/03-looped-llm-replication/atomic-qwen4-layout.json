@@ -1,0 +1,44 @@
+{
+  "target_revision": "cad1f6be6a0dfaf5fa1fbdd47b2f7a18dd547681",
+  "target_file": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf",
+  "engine_release": "1.7.7",
+  "release_archive_sha256": "22a2dd6e6be1d083ef8f7f3638a2b995109f7291e731ef553ad88020a720c69b",
+  "target_metadata_sha256": "570b238827aff3c96173c500c8ef10f1474300a4d6e2ddacead0ebb6d48aec66",
+  "target_header_bytes": 11006733,
+  "tensors": 912,
+  "projector_header_bytes": 19657,
+  "projector_tensors": 334,
+  "projector_file": "mmproj-Qwen4-35B-A3B-F16.gguf",
+  "draft": "RadixArk/Qwen4-35B-A3B-Dflash2",
+  "draft_config_sha256": "62812584d0cb5a1824a8141d7996cd546a97df952fe785a8e6e0c07e96a0801f",
+  "checks": [
+    {
+      "vision": "none",
+      "draft": false,
+      "exit": 0,
+      "output": "{\"family\":\"Qwen4-35B-A3B\",\"quantizable_weights\":false}",
+      "stderr": ""
+    },
+    {
+      "vision": "none",
+      "draft": true,
+      "exit": 0,
+      "output": "{\"family\":\"Qwen4-35B-A3B\",\"quantizable_weights\":false}",
+      "stderr": ""
+    },
+    {
+      "vision": "gguf",
+      "draft": false,
+      "exit": 0,
+      "output": "{\"family\":\"Qwen4-35B-A3B\",\"quantizable_weights\":false}",
+      "stderr": ""
+    },
+    {
+      "vision": "gguf",
+      "draft": true,
+      "exit": 0,
+      "output": "{\"family\":\"Qwen4-35B-A3B\",\"quantizable_weights\":false}",
+      "stderr": ""
+    }
+  ]
+}

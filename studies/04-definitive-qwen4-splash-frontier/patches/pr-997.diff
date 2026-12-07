@@ -1,0 +1,1674 @@
+diff --git a/app/Sources/Splash/Preferences.swift b/app/Sources/Splash/Preferences.swift
+index 067a23935..725085ca1 100644
+--- a/app/Sources/Splash/Preferences.swift
++++ b/app/Sources/Splash/Preferences.swift
+@@ -162,7 +162,7 @@ struct ServeSettings: Equatable {
+ /// and how its value is chosen. `all` holds every option `splash serve` takes but those the app
+ /// sets itself (`--model`, `--model-dir`, `--offline`), those of one model rather than every
+ /// start (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`, `--chat-template-file`,
+-/// `--loop-adapter`) and `--reasoning-effort`, which it leaves to the command line.
++/// `--loop-adapter`, `--loop-cd-omega`, `--loop-cd-ref`) and `--reasoning-effort`, which it leaves to the command line.
+ struct LaunchOption: Identifiable, Sendable {
+     enum Section: String, CaseIterable {
+         case main = "Launch Options", memory = "Memory", cache = "SSD Cache"
+diff --git a/dev/tests/engine/model_configuration_test.mm b/dev/tests/engine/model_configuration_test.mm
+index 2381696cc..f267bdc21 100644
+--- a/dev/tests/engine/model_configuration_test.mm
++++ b/dev/tests/engine/model_configuration_test.mm
+@@ -25,6 +25,7 @@
+ #include <filesystem>
+ #include <initializer_list>
+ #include <iostream>
++#include <limits>
+ #include <optional>
+ #include <stdexcept>
+ #include <string>
+@@ -1324,17 +1325,24 @@ void testLoopAdapter(const std::filesystem::path &fixtures) {
+       R"({"version":1,"model":"community/qwen4","target_format":"mlx-affine","vision_format":"none"})",
+       text(family / "mlx-config.json"), text(family / "draft" / "config.json")});
+   const test::TemporaryDirectory adapter("splash-loop-adapter");
+-  const auto withManifest = [&](std::string_view from, std::string_view to) {
++  const auto writeManifest = [&](std::string_view from = "", std::string_view to = "") {
+     std::string manifest(kLoopManifest);
+     if (!from.empty()) manifest.replace(manifest.find(from), from.size(), to);
+     test::writeFile(adapter.path() / "loop_adapter_mlx.json", manifest);
+     test::writeFile(adapter.path() / "loop_adapter_mlx.safetensors", "weights");
+-    return model::withLoopAdapter(base, adapter.path());
++  };
++  const auto withManifest = [&](std::string_view from, std::string_view to,
++                                  std::optional<double> omega = std::nullopt,
++                                  std::optional<model::LoopCdRef> ref = std::nullopt) {
++    writeManifest(from, to);
++    return model::withLoopAdapter(base, adapter.path(), omega, ref);
+   };
+   const model::ModelDescriptor looped = withManifest("", "");
+   const auto &layout = std::get<model::Qwen4ExpLayout>(looped.target);
+   constexpr std::array<uint32_t, 5> lastPass{51, 55, 59, 63, 67};
+   require(looped.valid() && layout.layers == 72 && layout.weightLayout() == model::kQwen4_35BLayout &&
++              !layout.loopCd() && !layout.loopCdSavesFirst() && layout.loopCdOmega == 0.0 &&
++              layout.loopCdRef == model::LoopCdRef::First &&
+               looped.targetKvLayout == layout.kvLayout() && looped.targetKvLayout.attentionLayers == 18 &&
+               looped.stateLayout.target.layers == 54 && looped.loopAdapter == adapter.path() &&
+               std::ranges::equal(looped.draft.targetLayerIds(), lastPass) &&
+@@ -1342,13 +1350,60 @@ void testLoopAdapter(const std::filesystem::path &fixtures) {
+           "a loop adapter over Qwen4-35B-A3B made another descriptor");
+   require(!base.loopAdapter && std::get<model::Qwen4ExpLayout>(base.target) == model::kQwen4_35BLayout,
+           "a Qwen4-35B-A3B without an adapter is not its family's");
++
++  // LoopCD manifest values and CLI overrides, including zero-override and T=2 loopExit reuse.
++  const model::ModelDescriptor manifestCd = withManifest(R"("loop_cd_omega": 0.0)", R"("loop_cd_omega": 0.15)");
++  const auto &manifestCdLayout = std::get<model::Qwen4ExpLayout>(manifestCd.target);
++  require(manifestCd.valid() && manifestCdLayout.loopCd() && manifestCdLayout.loopCdSavesFirst() &&
++              static_cast<float>(manifestCdLayout.loopCdOmega) == 0.15F &&
++              manifestCdLayout.loopCdRef == model::LoopCdRef::First &&
++              manifestCd.sourceIdentity != looped.sourceIdentity,
++          "manifest LoopCD omega did not enable LoopCD or separate sourceIdentity");
++  const model::ModelDescriptor manifestPrev =
++      withManifest(R"("loop_cd_ref": "first")", R"("loop_cd_ref": "prev")", 0.15);
++  const auto &manifestPrevLayout = std::get<model::Qwen4ExpLayout>(manifestPrev.target);
++  require(manifestPrev.valid() && manifestPrevLayout.loopCd() && !manifestPrevLayout.loopCdSavesFirst() &&
++              manifestPrevLayout.loopCdRef == model::LoopCdRef::Prev &&
++              manifestPrev.sourceIdentity != manifestCd.sourceIdentity,
++          "manifest/override LoopCD prev ref did not drop loopCdRef scratch or separate sourceIdentity");
++  const model::ModelDescriptor cliCd = withManifest("", "", 0.15, model::LoopCdRef::First);
++  const model::ModelDescriptor cliOtherOmega = withManifest("", "", 0.25, model::LoopCdRef::First);
++  const model::ModelDescriptor cliPrev = withManifest("", "", 0.15, model::LoopCdRef::Prev);
++  const model::ModelDescriptor cliZero = withManifest("", "", 0.0);
++  const model::ModelDescriptor cliNegZero = withManifest("", "", -0.0);
++  const model::ModelDescriptor cliTiny = withManifest("", "", 1e-40);
++  require(cliCd.sourceIdentity != looped.sourceIdentity && cliOtherOmega.sourceIdentity != cliCd.sourceIdentity &&
++              cliPrev.sourceIdentity != cliCd.sourceIdentity && cliZero.sourceIdentity == looped.sourceIdentity &&
++              cliNegZero.sourceIdentity == looped.sourceIdentity &&
++              std::get<model::Qwen4ExpLayout>(cliTiny.target).loopCd() &&
++              cliTiny.sourceIdentity != looped.sourceIdentity,
++          "LoopCD CLI overrides failed to separate non-zero configs or keep zero parity");
++  const model::ModelDescriptor cliDisabledOverManifest =
++      withManifest(R"("loop_cd_omega": 0.0)", R"("loop_cd_omega": 0.15)", 0.0);
++  require(!std::get<model::Qwen4ExpLayout>(cliDisabledOverManifest.target).loopCd() &&
++              cliDisabledOverManifest.sourceIdentity != manifestCd.sourceIdentity,
++          "CLI omega=0 override did not disable manifest LoopCD or separate sourceIdentity");
++  const model::ModelDescriptor t2Cd =
++      withManifest(R"("num_passes": 3)", R"("num_passes": 2)", 0.15, model::LoopCdRef::First);
++  const auto &t2Layout = std::get<model::Qwen4ExpLayout>(t2Cd.target);
++  require(t2Cd.valid() && t2Layout.loopCd() && !t2Layout.loopCdSavesFirst(),
++          "T=2 LoopCD unnecessarily asked for loopCdRef instead of reusing loopExit");
++
+   model::ModelDescriptor unlooped = looped;
+   unlooped.loopAdapter.reset();
+   require(!unlooped.valid(), "a looped target without its adapter was valid");
+   for (const auto &[from, to, error] : std::initializer_list<std::array<std::string_view, 3>>{
+            {"mlx_serve_looped_qwen4_exp_v1", "mlx_serve_looped_qwen4_exp_v2", "loop adapter format mismatch"},
+            {R"("hidden_size": 2048)", R"("hidden_size": 2560)", "loop adapter hidden_size mismatch"},
+-           {R"("loop_cd_omega": 0.0)", R"("loop_cd_omega": 0.15)", "loop adapter loop_cd_omega mismatch"},
++           {R"("loop_cd_omega": 0.0)", R"("loop_cd_omega": -0.1)", "loop adapter loop_cd_omega must be in [0, 4]"},
++           {R"("loop_cd_omega": 0.0)", R"("loop_cd_omega": 4.1)", "loop adapter loop_cd_omega must be in [0, 4]"},
++           {R"("loop_cd_omega": 0.0)", R"("loop_cd_omega": 1e-50)", "is too small for fp32 without becoming 0"},
++           {R"("loop_cd_ref": "first")", R"("loop_cd_ref": "middle")",
++            "loop adapter loop_cd_ref must be first or prev"},
++           {R"("loop_cd_ref": "first")", R"( "loop_cd_ref": "first", "loop_cd_rms_mode": "global")",
++            "loop adapter loop_cd_rms_mode mismatch"},
++           {R"("loop_cd_ref": "first")", R"( "loop_cd_ref": "first", "loop_cd_rms_match": false)",
++            "loop_cd_rms_match must be true"},
+            {R"("core_exit")", R"("layer_tap")", "loop adapter mixer_source mismatch"},
+            {R"("delta_rms_match": true)", R"("delta_rms_match": false)", "delta_rms_match must be true"},
+            {R"("sushi_compat": false)", R"("sushi_compat": true)", "sushi_compat must be false"},
+@@ -1358,6 +1413,11 @@ void testLoopAdapter(const std::filesystem::path &fixtures) {
+            {"[15, 19, 23, 27]", "[15, 19, 23, 31]", "does not fit"}})
+     rejects([&] { static_cast<void>(withManifest(from, to)); }, error,
+             "a loop adapter manifest with " + std::string(to) + " was accepted");
++  for (const double badOmega : {-0.1, 4.1, std::numeric_limits<double>::infinity()})
++    rejects([&] { static_cast<void>(withManifest("", "", badOmega)); }, "loop_cd_omega must be in [0, 4]",
++            "an out-of-range CLI loop_cd_omega was accepted");
++  rejects([&] { static_cast<void>(withManifest("", "", 1e-50)); }, "is too small for fp32 without becoming 0",
++          "an fp32-underflowing CLI loop_cd_omega was accepted");
+   rejects([&] { static_cast<void>(model::withLoopAdapter(looped, adapter.path())); }, "does not fit",
+           "a loop adapter over a looped target was accepted");
+   const model::ModelDescriptor dense = inspect(mlxModel(fixtures, "qwen3.8-27b"));
+diff --git a/dev/tests/engine/native_arguments_test.cpp b/dev/tests/engine/native_arguments_test.cpp
+index a05b81fd1..719dbea5e 100644
+--- a/dev/tests/engine/native_arguments_test.cpp
++++ b/dev/tests/engine/native_arguments_test.cpp
+@@ -30,17 +30,17 @@ using splash::test::require;
+ std::filesystem::path modelConfigs;
+ 
+ // A model directory the engine accepts: the target and draft directories and
+-// the assembly's record and configurations of an MLX Qwen3.8-27B.
++// the assembly's record and configurations of `family`.
+ class ModelDirectory final {
+ public:
+-  ModelDirectory() {
++  explicit ModelDirectory(std::string_view family = "qwen3.8-27b", std::string_view configName = "config.json") {
+     for (const char *directory : {"target", "draft"})
+       std::filesystem::create_directory(path() / directory);
+     test::writeFile(path() / "model.json",
+-                    R"({"version":1,"model":"mlx-community/Qwen3.8-27B-4bit",)"
+-                    R"("target_format":"mlx-affine","vision_format":"none"})");
+-    const std::filesystem::path configs = modelConfigs / "qwen3.8-27b";
+-    std::filesystem::copy_file(configs / "config.json", path() / "config.json");
++                    "{\"version\":1,\"model\":\"community/" + std::string(family) + "\","
++                    "\"target_format\":\"mlx-affine\",\"vision_format\":\"none\"}");
++    const std::filesystem::path configs = modelConfigs / family;
++    std::filesystem::copy_file(configs / configName, path() / "config.json");
+     std::filesystem::copy_file(configs / "draft" / "config.json", path() / "draft" / "config.json");
+   }
+ 
+@@ -331,6 +331,15 @@ void testRefusals() {
+     refuses({"auto", "auto", "--sparse-kv-memory", size}, "--sparse-kv-memory requires a positive byte count or auto");
+   for (const char *spill : {"never", "auto", ""})
+     refuses({"auto", "auto", "--kv-spill", spill}, "--kv-spill requires always");
++  refuses({"auto", "auto", "--loop-cd-omega", "0.15"}, "--loop-cd-omega requires --loop-adapter");
++  refuses({"auto", "auto", "--loop-cd-ref", "first"}, "--loop-cd-ref requires --loop-adapter");
++  for (const char *omega : {"-0.1", "4.1", "nan", "inf", "omega", ""})
++    refuses({"auto", "auto", "--loop-cd-omega", omega}, "--loop-cd-omega requires a number in [0, 4]");
++  refuses({"auto", "auto", "--loop-cd-omega", "1e-50"}, "--loop-cd-omega is too small for fp32 without becoming 0");
++  refuses({"auto", "auto", "--loop-cd-omega"}, "--loop-cd-omega requires a number in [0, 4]");
++  for (const char *ref : {"middle", "FIRST", ""})
++    refuses({"auto", "auto", "--loop-cd-ref", ref}, "--loop-cd-ref requires first or prev");
++  refuses({"auto", "auto", "--loop-cd-ref"}, "--loop-cd-ref requires first or prev");
+   refuses({"auto", "auto", "--kv-window-trim", "off"}, "unexpected argument --kv-window-trim");
+   refuses({"auto", "auto", "--persistent-cache", "yes"}, "--persistent-cache requires on or off");
+   refuses({"auto", "auto", "0", "--persistent-cache", "on"},
+@@ -425,6 +434,36 @@ void testARelaunchKeepsItsFirstEnginesMaxContext() {
+           "a relaunch of a --max-context within the native window lost it, or was served with YaRN");
+ }
+ 
++void testLoopCdOverrides() {
++  const ModelDirectory qwen4("qwen4-35b-a3b", "mlx-config.json");
++  const test::TemporaryDirectory adapter("splash-native-args-loop-cd");
++  test::writeFile(
++      adapter.path() / "loop_adapter_mlx.json",
++      R"({"format": "mlx_serve_looped_qwen4_exp_v1", "num_passes": 3, "core_start": 12, "core_end": 28,)"
++      R"( "hc_count": 4, "hidden_size": 2048, "mixer_layers": [15, 19, 23, 27], "mixer_source": "core_exit",)"
++      R"( "s_hat_mode": "rms_match", "delta_rms_match": true, "sushi_compat": false, "strip_zero_loras": true,)"
++      R"( "max_trained_passes": 3, "coda_lora_layers": 0, "gate_lora_rank": 16, "loop_cd_omega": 0.0,)"
++      R"( "loop_cd_ref": "first", "has_dflash_bridges": false, "dtype": "bfloat16", "tensor_count": 54})");
++  test::writeFile(adapter.path() / "loop_adapter_mlx.safetensors", "weights");
++  const std::string dir = adapter.path().string();
++  const NativeArguments base = parse(qwen4, {"auto", "auto", "--loop-adapter", dir});
++  const NativeArguments cd =
++      parse(qwen4, {"auto", "auto", "--loop-adapter", dir, "--loop-cd-omega", "0.15", "--loop-cd-ref", "prev"});
++  const NativeArguments maxCd =
++      parse(qwen4, {"auto", "auto", "--loop-adapter", dir, "--loop-cd-omega", "4", "--loop-cd-ref", "first"});
++  const NativeArguments negZero =
++      parse(qwen4, {"auto", "auto", "--loop-adapter", dir, "--loop-cd-omega", "-0.0"});
++  const auto &baseLayout = std::get<model::Qwen4ExpLayout>(base.model.target);
++  const auto &cdLayout = std::get<model::Qwen4ExpLayout>(cd.model.target);
++  const auto &maxLayout = std::get<model::Qwen4ExpLayout>(maxCd.model.target);
++  require(!baseLayout.loopCd() && cdLayout.loopCd() && static_cast<float>(cdLayout.loopCdOmega) == 0.15F &&
++              cdLayout.loopCdRef == model::LoopCdRef::Prev && !cdLayout.loopCdSavesFirst() &&
++              maxLayout.loopCd() && maxLayout.loopCdOmega == 4.0 && maxLayout.loopCdRef == model::LoopCdRef::First &&
++              maxLayout.loopCdSavesFirst() && cd.model.sourceIdentity != base.model.sourceIdentity &&
++              negZero.model.sourceIdentity == base.model.sourceIdentity,
++          "--loop-cd-omega / --loop-cd-ref were not forwarded into Qwen4ExpLayout or sourceIdentity");
++}
++
+ int main(int argc, char **argv) {
+   if (argc != 3) {
+     std::cerr << "usage: " << argv[0] << " native_command_golden.txt MODEL_CONFIGS\n";
+@@ -439,6 +478,7 @@ int main(int argc, char **argv) {
+     testStreamedMemoryAndSpill();
+     testRefusals();
+     testARelaunchKeepsItsFirstEnginesMaxContext();
++    testLoopCdOverrides();
+     std::cout << "native arguments tests passed\n";
+     return EXIT_SUCCESS;
+   } catch (const std::exception &error) {
+diff --git a/dev/tests/engine/qwen4_kernels_test.mm b/dev/tests/engine/qwen4_kernels_test.mm
+index 0271c20bf..fa05a4f2a 100644
+--- a/dev/tests/engine/qwen4_kernels_test.mm
++++ b/dev/tests/engine/qwen4_kernels_test.mm
+@@ -606,6 +606,83 @@ void loopAdapterTest(MetalBackend &backend, uint32_t hidden) {
+   check(okIdentity, "loop adapter: identity gates give the anchor and the streams bit for bit" + at);
+ }
+ 
++// 4-stream FP32 LoopCD-Hidden (loop_adapter_cd_<hidden>) against an fp64
++// reference with per-stream RMS matching (eps = 1e-6), zero-omega
++// no-dispatch, f == r fixed point bit-for-bit, and exact zero-cancellation
++// finite zeros.
++void loopCdTest(MetalBackend &backend, uint32_t hidden, bool checkParity = true) {
++  std::mt19937 rng(41);
++  const uint32_t streams = kStreams, width = hidden * streams;
++  const ops::HyperShape shape{hidden, streams, kRank};
++  const auto rms = [&](const std::vector<double> &v, uint32_t row, uint32_t s) {
++    double sum = 0;
++    for (uint32_t c = 0; c < hidden; ++c) {
++      const double value = v[uint64_t{row} * width + s * hidden + c];
++      sum += value * value;
++    }
++    return std::sqrt(sum / hidden + 1e-6);
++  };
++  bool okParity = true, okZeroOmega = true, okFixedPoint = true, okCancel = true;
++  for (const uint32_t rows : {1u, 7u, 33u}) {
++    std::vector<float> initial = randoms(rng, rows * width, 1.5f), ref = randoms(rng, rows * width, 1.5f);
++    for (uint32_t c = 0; c < width; ++c) initial[c] *= 1e-4f, ref[c] *= 1e-4f;
++    const size_t count = size_t{rows} * width;
++
++    // omega == 0.0F emits no Metal dispatch and leaves streams untouched.
++    const MetalBuffer zeroStreams = upload(backend, initial), zeroRef = upload(backend, ref);
++    CommandGraph zeroGraph;
++    ops::HyperConnection::addLoopCd(zeroGraph, zeroStreams, zeroRef, shape, rows, 0.0f);
++    okZeroOmega &= zeroGraph.empty() && download<float>(zeroStreams, count) == initial;
++
++    // Fixed point f == ref preserves f bit-for-bit.
++    const MetalBuffer fixedStreams = upload(backend, initial), fixedRef = upload(backend, initial);
++    CommandGraph fixedGraph;
++    ops::HyperConnection::addLoopCd(fixedGraph, fixedStreams, fixedRef, shape, rows, 0.75f);
++    run(backend, fixedGraph);
++    okFixedPoint &= download<float>(fixedStreams, count) == initial;
++
++    // Exact cancellation: omega = 1.0F and ref = 2 * initial -> cd == 0 everywhere, finite 0.0F.
++    std::vector<float> twice(count);
++    for (size_t i = 0; i < count; ++i) twice[i] = 2.0f * initial[i];
++    const MetalBuffer cancelStreams = upload(backend, initial), cancelRef = upload(backend, twice);
++    CommandGraph cancelGraph;
++    ops::HyperConnection::addLoopCd(cancelGraph, cancelStreams, cancelRef, shape, rows, 1.0f);
++    run(backend, cancelGraph);
++    for (float v : download<float>(cancelStreams, count)) okCancel &= std::isfinite(v) && v == 0.0f;
++
++    if (!checkParity) continue;
++    for (const float omega : {0.15f, 1.0f, 3.5f}) {
++      const std::vector<double> f(initial.begin(), initial.end()), r(ref.begin(), ref.end());
++      std::vector<double> cd(f.size()), want(f.size());
++      for (uint32_t row = 0; row < rows; ++row) {
++        for (uint32_t s = 0; s < streams; ++s) {
++          for (uint32_t c = 0; c < hidden; ++c) {
++            const uint64_t i = uint64_t{row} * width + s * hidden + c;
++            cd[i] = f[i] + double(omega) * (f[i] - r[i]);
++          }
++          const double scale = rms(f, row, s) / rms(cd, row, s);
++          for (uint32_t c = 0; c < hidden; ++c) {
++            const uint64_t i = uint64_t{row} * width + s * hidden + c;
++            want[i] = cd[i] * scale;
++          }
++        }
++      }
++      const MetalBuffer gpuStreams = upload(backend, initial), gpuRef = upload(backend, ref);
++      CommandGraph graph;
++      ops::HyperConnection::addLoopCd(graph, gpuStreams, gpuRef, shape, rows, omega);
++      run(backend, graph);
++      const auto got = download<float>(gpuStreams, count);
++      for (size_t i = 0; i < count; ++i)
++        if (!(std::fabs(got[i] - want[i]) <= 2e-5 * (1.0 + std::fabs(want[i])))) okParity = false;
++    }
++  }
++  const std::string at = " at hidden " + std::to_string(hidden);
++  check(okZeroOmega, "loop CD: omega == 0 emits no dispatch and leaves streams untouched" + at);
++  check(okFixedPoint, "loop CD: fixed point streams == reference preserves values bit for bit" + at);
++  check(okCancel, "loop CD: exact cancellation yields finite zeros" + at);
++  if (checkParity) check(okParity, "loop CD: per-stream RMS matching matches fp64 reference" + at);
++}
++
+ void pleTest(MetalBackend &backend) {
+   std::mt19937 rng(11);
+   const uint32_t rows = 7, hidden = 256, streams = 4, taps = 4, dilation = 3, width = hidden * streams;
+@@ -2436,6 +2513,12 @@ void hyperExtentsTest(MetalBackend &backend) {
+                                  ops::HyperConnection::addStreamMean(graph, b[0], b[1], {2, 3 * hidden, hidden},
+                                                                      shape, rows);
+                                });
++  splash::test::requireExtents(backend,
++                               Extents{{0, streamBytes, 4, "loop CD streams"},
++                                       {1, streamBytes, 4, "loop CD reference"}},
++                               [&](CommandGraph &graph, const Buffers &b) {
++                                 ops::HyperConnection::addLoopCd(graph, b[0], b[1], shape, rows, 0.15f);
++                               });
+   CommandGraph refused;
+   splash::test::rejects(
+       [&] {
+@@ -2444,7 +2527,14 @@ void hyperExtentsTest(MetalBackend &backend) {
+                                       scratch(backend, normalizedBytes), scratch(backend, weightBytes), shape, rows);
+       },
+       "the hyper-connection norm is not F32", "a hyper-connection norm of bf16 weights was encoded");
+-  check(refused.empty(), "hyper-connection buffers at their extents, and bf16 norm weights refused");
++  const MetalBuffer cdBuf = scratch(backend, streamBytes);
++  for (const float badOmega : {-0.1f, 4.1f, std::numeric_limits<float>::infinity(),
++                               std::numeric_limits<float>::quiet_NaN()})
++    splash::test::rejects([&] { ops::HyperConnection::addLoopCd(refused, cdBuf, cdBuf, shape, rows, badOmega); },
++                          "loop CD omega must be finite in [0, 4]", "an out-of-range LoopCD omega was encoded");
++  splash::test::rejects([&] { ops::HyperConnection::addLoopCd(refused, cdBuf, cdBuf, shape, 0, 0.15f); },
++                        "invalid loop CD rows", "zero rows LoopCD was encoded");
++  check(refused.empty(), "hyper-connection buffers at their extents, bf16 norm weights and bad LoopCD params refused");
+ }
+ 
+ // Each buffer the PLE kernels reach, over seven rows of four streams of 256
+@@ -2575,6 +2665,7 @@ int main(int argc, const char *argv[]) {
+         for (const uint32_t hidden : kNormWidths) {
+           hyperNormKernelsTest(backend, true, hidden);
+           hyperCombineNormTest(backend, true, hidden);
++          loopCdTest(backend, hidden, false);
+         }
+         hyperLowTest(backend, true);
+       } else {
+@@ -2585,6 +2676,7 @@ int main(int argc, const char *argv[]) {
+           hyperNormKernelsTest(backend, !std::getenv("MTL_SHADER_VALIDATION"), hidden);
+           hyperCombineNormTest(backend, !std::getenv("MTL_SHADER_VALIDATION"), hidden);
+           loopAdapterTest(backend, hidden);
++          loopCdTest(backend, hidden);
+         }
+         hyperLowTest(backend, !std::getenv("MTL_SHADER_VALIDATION"));
+         pleTest(backend);
+diff --git a/dev/tests/engine/runtime_resources_test.mm b/dev/tests/engine/runtime_resources_test.mm
+index 317e6e451..a7f53cdad 100644
+--- a/dev/tests/engine/runtime_resources_test.mm
++++ b/dev/tests/engine/runtime_resources_test.mm
+@@ -1,4 +1,6 @@
+ #include "ClaimScope.hpp"
++#include "GgufFixtures.hpp"
++#include "Inkling2Fixtures.hpp"
+ #include "ProtocolPeer.hpp"
+ #include "SyntheticModels.hpp"
+ #include "TestChecks.hpp"
+@@ -10,8 +12,12 @@
+ #include "engine/RuntimeResources.hpp"
+ #include "engine/Engine.hpp"
+ #include "engine/MemoryPlan.hpp"
++#include "model/ModelDescriptor.hpp"
++#include "model/ModelFactory.hpp"
+ #include "model/ModelSizing.hpp"
+ #include "model/Qwen4Exp.hpp"
++#include "model/Qwen4ExpTarget.hpp"
++#include "model/Qwen4Loop.hpp"
+ #include "model/Runtime.hpp"
+ #include "model/RuntimeArenas.hpp"
+ #include "model/SparseRowStore.hpp"
+@@ -27,6 +33,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <chrono>
++#include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
+@@ -35,6 +42,7 @@
+ #include <iostream>
+ #include <numeric>
+ #include <optional>
++#include <random>
+ #include <set>
+ #include <span>
+ #include <stdexcept>
+@@ -2501,6 +2509,368 @@ MemoryGovernor governor(
+           "a request in service did not pass the host's margin once nothing in place met its need");
+ }
+ 
++// Synthetic 12-layer Qwen4Exp GGUF at Qwen4-35B-A3B kernel widths (H=2048) and
++// parameterizable-rank loop adapter helpers shared by loop regression tests.
++struct SyntheticLoopFixture final {
++  test::TemporaryDirectory root{"splash-loop-fixture"};
++  model::Qwen4ExpLayout layout = model::kQwen4_35BLayout;
++  model::DFlashDraftLayout draft;
++  model::ModelDescriptor baseDesc;
++
++  SyntheticLoopFixture() {
++    layout.layers = 12;
++    layout.fullAttentionPeriod = 4;
++    layout.pleLayer = 1;
++    layout.vocabularySize = 256;
++    layout.maskToken = 252;
++    layout.stopTokens = {250, 251};
++    layout.draftVocabulary = {};
++    layout.pleEosToken = 250;
++    layout.pleImageToken = 253;
++    layout.experts = 8;
++    layout.expertsPerToken = 2;
++    layout.expertIntermediateSize = 256;
++    constexpr std::array<uint32_t, 4> draftCaptures{2, 5, 7, 10};
++    draft = model::draftLayout(layout.hiddenSize, layout.vocabularySize, 1, 512, 10'000'000.0F, draftCaptures,
++                               {.query = 16, .kv = 2, .causal = true});
++
++    constexpr uint64_t kPleRows = 96;
++    gguf_fixtures::TensorTypes types = gguf_fixtures::qwen4ExpTypes();
++    for (const char *name : {"hc_attn_down.weight", "hc_attn_inject.weight", "hc_attn_up.weight", "hc_ffn_down.weight",
++                             "hc_ffn_inject.weight", "hc_ffn_up.weight", "output_hc_down.weight", "output_hc_up.weight",
++                             "ffn_gate_exps.weight", "ffn_up_exps.weight", "ffn_down_exps.weight",
++                             "ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp.weight"})
++      types[name] = gguf_fixtures::kQ8_0;
++    std::vector<gguf_fixtures::Tensor> tensors = gguf_fixtures::targetTensors(layout, types, kPleRows);
++    gguf_fixtures::randomize(tensors, 4035);
++    std::mt19937 scaleRng(7711);
++    for (gguf_fixtures::Tensor &tensor : tensors) {
++      if (tensor.type == gguf_fixtures::kQ8_0 && !tensor.dims.empty()) {
++        gguf_fixtures::scaleBlocks(tensor, tensor.dims[0], scaleRng);
++      } else if (tensor.type == model::ggml::kF32) {
++        const uint64_t count = tensor.data.size() / sizeof(float);
++        if (tensor.name.ends_with("norm.weight"))
++          for (uint64_t i = 0; i < count; ++i) gguf_fixtures::storeFloat(tensor.data, i, 1.0F);
++        else if (tensor.name.ends_with("ssm_a"))
++          for (uint64_t i = 0; i < count; ++i) gguf_fixtures::storeFloat(tensor.data, i, -1.5F);
++        else if (tensor.name.ends_with("ssm_dt.bias"))
++          for (uint64_t i = 0; i < count; ++i) gguf_fixtures::storeFloat(tensor.data, i, -0.5F);
++        else if (tensor.name.ends_with("_conv1d.weight"))
++          for (uint64_t i = 0; i < count; ++i) gguf_fixtures::storeFloat(tensor.data, i, 0.0625F);
++        else if (tensor.name.ends_with("ffn_gate_inp.weight"))
++          for (uint64_t i = 0; i < count; ++i)
++            gguf_fixtures::storeFloat(
++                tensor.data, i, gguf_fixtures::loadFloat(tensor.data, i) * 0.05F / std::sqrt(float(tensor.dims[0])));
++        else if (tensor.name.ends_with(".q_proj.weight") || tensor.name.ends_with(".k_proj.weight") ||
++                 tensor.name.ends_with("_inject.weight"))
++          for (uint64_t i = 0; i < count; ++i)
++            gguf_fixtures::storeFloat(
++                tensor.data, i, gguf_fixtures::loadFloat(tensor.data, i) * 0.1F / std::sqrt(float(tensor.dims[0])));
++      }
++    }
++    std::vector<test::gguf::Key> keys = gguf_fixtures::metadata(layout);
++    const std::string ple = std::string(model::Qwen4ExpLayout::ggufArchitecture) + ".ple.";
++    const uint32_t heads = layout.pleHeads(), headRows = static_cast<uint32_t>(kPleRows / heads);
++    std::vector<int32_t> offsets, headCounts(heads, static_cast<int32_t>(headRows));
++    for (uint32_t h = 0; h < heads; ++h) offsets.push_back(static_cast<int32_t>(h * headRows));
++    keys.push_back(test::gguf::int32ArrayKey(ple + "layer_multipliers", {1, 31, 961}));
++    keys.push_back(test::gguf::int32ArrayKey(ple + "head_offsets", offsets));
++    keys.push_back(test::gguf::int32ArrayKey(ple + "head_vocab_sizes", headCounts));
++    keys.push_back(test::gguf::uint32Key(ple + "eos_token_id", layout.pleEosToken));
++    std::filesystem::create_directories(modelDir() / "target");
++    test::writeFile(modelDir() / "target" / "qwen4-loop-cd.gguf", test::gguf::file(keys, tensors));
++    test::writeSyntheticShard(modelDir() / "draft" / "model.safetensors", test::draftTensors(draft));
++    baseDesc = model::makeModelDescriptor(
++        "qwen4-loop-cd-test", layout, draft, ops::visionLayout(layout.visionTower, layout.hiddenSize),
++        model::TargetSource::Gguf, model::VisionSource::None);
++    baseDesc.sourceIdentity = "synthetic-12l";
++  }
++
++  [[nodiscard]] std::filesystem::path modelDir() const { return root.path() / "model"; }
++
++  [[nodiscard]] std::filesystem::path writeAdapter(const std::string &name, uint32_t passes, uint64_t rank = 16) const {
++    const std::filesystem::path dir = root.path() / name;
++    std::filesystem::create_directories(dir);
++    const std::string manifest =
++        R"({"format": "mlx_serve_looped_qwen4_exp_v1", "num_passes": )" + std::to_string(passes) +
++        R"(, "core_start": 4, "core_end": 8, "hc_count": 4, "hidden_size": 2048, "mixer_layers": [7],)"
++        R"( "mixer_source": "core_exit", "s_hat_mode": "rms_match", "delta_rms_match": true,)"
++        R"( "sushi_compat": false, "strip_zero_loras": true, "max_trained_passes": 3, "coda_lora_layers": 0,)"
++        R"( "gate_lora_rank": )" +
++        std::to_string(rank) +
++        R"(, "loop_cd_omega": 0.0, "loop_cd_ref": "first",)"
++        R"( "has_dflash_bridges": false, "dtype": "bfloat16", "tensor_count": )" +
++        std::to_string(7 + 6 * (passes - 1)) + "}";
++    test::writeFile(dir / model::kLoopAdapterManifest, manifest);
++    const uint64_t streams = layout.hyperConnections, hidden = layout.hiddenSize, width = layout.streamWidth();
++    const auto constantF32 = [&](float value) {
++      std::vector<uint8_t> data(width * 4);
++      for (uint64_t i = 0; i < width; ++i) std::memcpy(data.data() + 4 * i, &value, 4);
++      return data;
++    };
++    std::mt19937 adapterRng(991 + passes);
++    const auto randomBf16 = [&](uint64_t rows, uint64_t cols) {
++      std::vector<uint8_t> data(rows * cols * 2);
++      for (uint64_t i = 0; i < rows * cols; ++i) {
++        const float v = (float(int(adapterRng() % 17) - 8)) * 0.015625F;
++        uint32_t bits = 0;
++        std::memcpy(&bits, &v, 4);
++        const uint16_t bf = static_cast<uint16_t>(bits >> 16);
++        std::memcpy(data.data() + 2 * i, &bf, 2);
++      }
++      return data;
++    };
++    std::vector<test::SyntheticTensor> adapterTensors{
++        {"workspace_entry.norm_s.weight", "F32", {streams, hidden}},
++        {"workspace_entry.norm_a.weight", "F32", {streams, hidden}},
++        {"workspace_entry.entry_a_t", "BF16", {2 * width, rank}, randomBf16(2 * width, rank)},
++        {"workspace_entry.entry_b_t", "BF16", {rank, width}, randomBf16(rank, width)},
++        {"mixer.7.norm.weight", "F32", {streams, hidden}},
++        {"mixer.7.mix_a_t", "BF16", {width, rank}, randomBf16(width, rank)},
++        {"mixer.7.mix_b_t", "BF16", {rank, width}, randomBf16(rank, width)}};
++    for (uint32_t pass = 1; pass < passes; ++pass) {
++      const std::string prefix = "pass." + std::to_string(pass) + ".";
++      adapterTensors.push_back({prefix + "workspace_entry.gs_tanh", "F32", {streams, hidden}, constantF32(0.15F * pass)});
++      adapterTensors.push_back({prefix + "workspace_entry.gm_tanh", "F32", {streams, hidden}, constantF32(0.05F * pass)});
++      adapterTensors.push_back({prefix + "mixer.7.one_plus_dkappa_tanh", "F32", {streams, hidden}, constantF32(1.05F)});
++      adapterTensors.push_back({prefix + "mixer.7.gamma_tanh", "F32", {streams, hidden}, constantF32(0.08F * pass)});
++    }
++    test::writeSyntheticShard(dir / model::kLoopAdapterWeights, adapterTensors);
++    return dir;
++  }
++
++  static std::vector<uint32_t> runPrompt(metal::MetalBackend &backend, MemoryGovernor &gov, const model::LoadedModel &m,
++                                         const ops::ExecutionPlans &operators, std::span<const uint32_t> prompt,
++                                         uint32_t splitAt, uint32_t decodeSteps) {
++    const kv::Layout kvLayout = m.targetKvLayout(kv::Format::BFloat16);
++    const uint32_t extent = kvLayout.maximumExtentPages();
++    const uint32_t lanePages = 4;
++    const uint32_t pageCount = ((lanePages) + extent - 1) / extent * extent;
++    kv::PageStorage pages(backend, gov.allocationAdmission(), kvLayout, pageCount, extent);
++    for (uint32_t e = 0; e < pageCount / extent; ++e)
++      require(static_cast<bool>(pages.allocateExtent(e)), "could not allocate KV extent");
++    model::QwenStateStorage states(backend, gov.allocationAdmission(), m.stateLayout(ops::GdnStateFormat::Float32),
++                                   nullptr);
++    std::vector<uint32_t> pageTable(lanePages);
++    std::iota(pageTable.begin(), pageTable.end(), 0u);
++    model::RuntimeContext context{backend, m, pages, states, operators, nullptr, nullptr, nullptr,
++                                  model::VerifyRows::All, {}, {}, {}, 1};
++    model::Runtime runtime(context);
++    EngineRequest req;
++    req.id = 1;
++    req.prompt.assign(prompt.begin(), prompt.end());
++    req.maxNewTokens = decodeSteps + 2;
++    req.sampling.temperature = 0.0F;
++    runtime.beginColdRequest(req.modelView(), 0);
++    std::vector<ModelStepResult> prefilled;
++    const std::array<uint32_t, 2> cuts{0u, splitAt};
++    const uint32_t count = splitAt ? 2u : 1u;
++    for (uint32_t idx = 0; idx < count; ++idx) {
++      const uint32_t begin = cuts[idx];
++      const uint32_t end = (idx + 1 < count) ? cuts[idx + 1] : static_cast<uint32_t>(prompt.size());
++      const uint32_t rows = end - begin;
++      BatchPlan plan{.kind = WorkKind::Prefill, .items = {{req.id, rows, begin}}, .decodeStage = DecodeStage::Regular};
++      ModelBatchItem item{req.id, begin, rows, pageTable, 1};
++      item.inputTokens = prompt.subspan(begin, rows);
++      prefilled = runtime.prefill(plan, std::span(&item, 1));
++      require(prefilled.size() == 1 && prefilled[0].failure.empty(),
++              "loop prefill failed: " + (prefilled.empty() ? "" : prefilled[0].failure));
++    }
++    require(prefilled[0].firstToken.has_value(), "loop prefill produced no token");
++    std::vector<uint32_t> tokens{*prefilled[0].firstToken};
++    uint64_t pos = prompt.size();
++    for (uint32_t step = 0; step < decodeSteps; ++step) {
++      BatchPlan dp{.kind = WorkKind::Decode, .items = {{req.id, 0}}, .decodeStage = DecodeStage::Regular};
++      ModelBatchItem di{req.id, pos, 0, pageTable, 1};
++      const auto dec = runtime.decode(dp, std::span(&di, 1));
++      require(dec.size() == 1 && dec[0].failure.empty(), "loop decode failed: " + (dec.empty() ? "" : dec[0].failure));
++      for (uint32_t tok : dec[0].outputTokens) tokens.push_back(tok);
++      pos += dec[0].outputTokens.size();
++    }
++    runtime.end(req.id);
++    return tokens;
++  }
++};
++
++// Loop adapters whose projection rank is divisible by 8 but not 32 (e.g. rank
++// 16) must fall back from NeuralAccelerator to Simdgroup in
++// Qwen4ExpTarget::addLoopProjection for prefill prompts >= 16 rows on Apple10/11.
++void testLoopRankNotDivisibleBy32Prefill(const char *metallibPath) {
++  const SyntheticLoopFixture fixture;
++  const std::filesystem::path dirT3 = fixture.writeAdapter("adapter-t3-rank16", 3, 16);
++  metal::MetalBackend backend(metallibPath);
++  const ops::ExecutionPlans operators(backend.capabilities(), ops::Int8Activations::Off);
++  const model::ModelDescriptor desc = model::withLoopAdapter(fixture.baseDesc, dirT3);
++  const model::LoadedModel loaded = model::loadModel(backend, fixture.modelDir(), desc);
++  MemoryGovernor gov(backend, backend.capabilities().recommendedMaxWorkingSetBytes, 1, 1,
++                     []() -> std::optional<HostMemory> { return HostMemory{64 * kGiB, 64 * kGiB}; }, 0);
++  const splash::test::ClaimScope claim(gov, ClaimClass::Floor);
++  std::vector<uint32_t> prompt(40);
++  for (size_t i = 0; i < prompt.size(); ++i) prompt[i] = static_cast<uint32_t>((i * 29 + 7) % 240);
++  const auto whole = SyntheticLoopFixture::runPrompt(backend, gov, loaded, operators, prompt, 0, 2);
++  const auto split = SyntheticLoopFixture::runPrompt(backend, gov, loaded, operators, prompt, 16, 2);
++  require(whole.size() >= 3 && whole == split, "40-token rank-16 loop prefill failed or split prefill diverged");
++}
++
++// LoopCD-Hidden across model loading, namespace/step-costs isolation, scratch
++// accounting (loopCdSavesFirst only for T>=3 + First), multi-pass prefill,
++// decode with defersCombine, and cold-vs-warm prefix-cache restore at token 32
++// on a synthetic 12-layer Qwen4Exp GGUF at Qwen4-35B-A3B kernel dimensions.
++void testLoopCdCachesCostsAndEndToEnd(const char *metallibPath) {
++  const SyntheticLoopFixture fixture;
++  const std::filesystem::path dirT3 = fixture.writeAdapter("adapter-t3", 3, 16);
++  const std::filesystem::path dirT2 = fixture.writeAdapter("adapter-t2", 2, 16);
++  metal::MetalBackend backend(metallibPath);
++  const ops::ExecutionPlans operators(backend.capabilities(), ops::Int8Activations::Off);
++
++  const model::ModelDescriptor descZero = model::withLoopAdapter(fixture.baseDesc, dirT3, 0.0);
++  const model::ModelDescriptor descNegZero = model::withLoopAdapter(fixture.baseDesc, dirT3, -0.0);
++  const model::ModelDescriptor descFirst = model::withLoopAdapter(fixture.baseDesc, dirT3, 0.25, model::LoopCdRef::First);
++  const model::ModelDescriptor descPrev = model::withLoopAdapter(fixture.baseDesc, dirT3, 0.25, model::LoopCdRef::Prev);
++  const model::ModelDescriptor descOther = model::withLoopAdapter(fixture.baseDesc, dirT3, 0.5, model::LoopCdRef::First);
++  const model::ModelDescriptor descT2Zero = model::withLoopAdapter(fixture.baseDesc, dirT2, 0.0);
++  const model::ModelDescriptor descT2First = model::withLoopAdapter(fixture.baseDesc, dirT2, 0.25, model::LoopCdRef::First);
++
++  const model::LoadedModel mZero = model::loadModel(backend, fixture.modelDir(), descZero);
++  const model::LoadedModel mNegZero = model::loadModel(backend, fixture.modelDir(), descNegZero);
++  const model::LoadedModel mFirst = model::loadModel(backend, fixture.modelDir(), descFirst);
++  const model::LoadedModel mPrev = model::loadModel(backend, fixture.modelDir(), descPrev);
++  const model::LoadedModel mOther = model::loadModel(backend, fixture.modelDir(), descOther);
++  const model::LoadedModel mT2Zero = model::loadModel(backend, fixture.modelDir(), descT2Zero);
++  const model::LoadedModel mT2First = model::loadModel(backend, fixture.modelDir(), descT2First);
++
++  const auto scratchOf = [&](const model::LoadedModel &m) {
++    return model::qwenTargetScratchBytes(
++        std::get<model::Qwen4ExpLayout>(m.descriptor.target),
++        model::RuntimeGeometry::from(m, kv::Format::BFloat16, ops::GdnStateFormat::Float32).target, 1, 0);
++  };
++  const model::QwenTargetScratchBytes sZero = scratchOf(mZero), sFirst = scratchOf(mFirst),
++                                      sPrev = scratchOf(mPrev), sT2Zero = scratchOf(mT2Zero),
++                                      sT2 = scratchOf(mT2First);
++  require(sZero.prefill == sPrev.prefill && sZero.decode == sPrev.decode &&
++              sT2Zero.prefill == sT2.prefill && sT2Zero.decode == sT2.decode &&
++              sFirst.prefill > sZero.prefill && sFirst.decode > sZero.decode,
++          "LoopCD scratch accounting did not allocate loopCdRef solely for T >= 3 with First");
++
++  MemoryGovernor gov(backend, backend.capabilities().recommendedMaxWorkingSetBytes, 1, 1,
++                     []() -> std::optional<HostMemory> { return HostMemory{64 * kGiB, 64 * kGiB}; }, 0);
++  const splash::test::ClaimScope claim(gov, ClaimClass::Floor);
++  const auto keyAndNs = [&](const model::LoadedModel &m) {
++    const kv::Layout kvLayout = m.targetKvLayout(kv::Format::BFloat16);
++    kv::PageStorage kvPages(backend, gov.allocationAdmission(), kvLayout, kvLayout.maximumExtentPages(),
++                            kvLayout.maximumExtentPages());
++    model::QwenStateStorage states(backend, gov.allocationAdmission(), m.stateLayout(ops::GdnStateFormat::Float32),
++                                   nullptr);
++    const std::string key = model::stepCostsKey(m, kvPages, states, operators, backend, "test-build");
++    const std::string ns = persistentCacheNamespace(
++        makeRuntimeCacheIdentity(m.manifestFingerprintSha256, std::string(64, 'b'), "test-build", kvLayout, {}),
++        m.descriptor.stateLayout);
++    return std::pair{key, ns};
++  };
++  const auto [keyZero, nsZero] = keyAndNs(mZero);
++  const auto [keyNegZero, nsNegZero] = keyAndNs(mNegZero);
++  const auto [keyFirst, nsFirst] = keyAndNs(mFirst);
++  const auto [keyPrev, nsPrev] = keyAndNs(mPrev);
++  const auto [keyOther, nsOther] = keyAndNs(mOther);
++  require(keyZero == keyNegZero && nsZero == nsNegZero && keyZero != keyFirst && keyFirst != keyPrev &&
++              keyZero != keyPrev && keyFirst != keyOther && nsZero != nsFirst && nsFirst != nsPrev &&
++              nsZero != nsPrev && nsFirst != nsOther,
++          "LoopCD did not separate persistentCacheNamespace and stepCostsKey across non-zero settings");
++
++  std::vector<uint32_t> prompt(40);
++  for (size_t i = 0; i < prompt.size(); ++i) prompt[i] = static_cast<uint32_t>((i * 29 + 7) % 240);
++  for (const model::LoadedModel *m : {&mZero, &mFirst, &mPrev, &mT2First}) {
++    const auto whole = SyntheticLoopFixture::runPrompt(backend, gov, *m, operators, prompt, 0, 2);
++    const auto split = SyntheticLoopFixture::runPrompt(backend, gov, *m, operators, prompt, 16, 2);
++    require(whole == split, "LoopCD split prefill + decode diverged from single-command prefill");
++  }
++
++  // Cold vs warm prefix-cache determinism at page boundary 32 for T=3 First and Prev.
++  for (const model::LoadedModel *m : {&mFirst, &mPrev}) {
++    const kv::Layout kvLayout = m->targetKvLayout(kv::Format::BFloat16);
++    const uint32_t extent = kvLayout.maximumExtentPages();
++    const uint32_t pageCount = ((4u) + extent - 1) / extent * extent;
++    const auto makePages = [&] {
++      auto p = std::make_unique<kv::PageStorage>(backend, gov.allocationAdmission(), kvLayout, pageCount, extent);
++      for (uint32_t e = 0; e < pageCount / extent; ++e)
++        require(static_cast<bool>(p->allocateExtent(e)), "could not allocate KV extent for cache restore test");
++      return p;
++    };
++    auto coldPages = makePages(), warmPages = makePages();
++    model::QwenStateStorage coldStates(backend, gov.allocationAdmission(),
++                                       m->stateLayout(ops::GdnStateFormat::Float32), nullptr);
++    model::QwenStateStorage warmStates(backend, gov.allocationAdmission(),
++                                       m->stateLayout(ops::GdnStateFormat::Float32), nullptr);
++    std::vector<uint32_t> pageTable{0, 1, 2, 3};
++    model::RuntimeContext coldCtx{backend, *m, *coldPages, coldStates, operators, nullptr, nullptr, nullptr,
++                                  model::VerifyRows::All, {}, {}, {}, 1};
++    model::Runtime coldRuntime(coldCtx);
++    EngineRequest coldReq;
++    coldReq.id = 10;
++    coldReq.prompt = prompt;
++    coldReq.maxNewTokens = 5;
++    coldReq.sampling.temperature = 0.0F;
++    coldRuntime.beginColdRequest(coldReq.modelView(), 0);
++    const std::array<uint32_t, 1> boundary{32};
++    coldRuntime.setDraftContextPlan(coldReq.id, planDraftContext(0, 40, boundary));
++    metal::AllocationFailure refusal;
++    std::shared_ptr<StateReservation> res = coldRuntime.reserveState(coldReq.id, 32, refusal);
++    require(res != nullptr, "cold prefix reservation refused under LoopCD");
++    std::vector<StateCapture> captures{{32, std::move(res)}};
++    BatchPlan p1Plan{.kind = WorkKind::Prefill, .items = {{coldReq.id, 32, 0}}, .decodeStage = DecodeStage::Regular};
++    ModelBatchItem p1Item{coldReq.id, 0, 32, pageTable, 1};
++    p1Item.inputTokens = std::span(prompt).first(32);
++    p1Item.stateCaptures = captures;
++    const auto p1Res = coldRuntime.prefill(p1Plan, std::span(&p1Item, 1));
++    require(p1Res.size() == 1 && p1Res[0].failure.empty() && p1Res[0].capturedStates.size() == 1 &&
++                p1Res[0].capturedStates[0] != nullptr,
++            "cold prefix seal at token 32 failed under LoopCD");
++    std::shared_ptr<const CompositeState> cached = p1Res[0].capturedStates[0];
++    const auto coldSpans = coldPages->spans(0), warmSpans = warmPages->spans(0);
++    require(coldSpans.size() == warmSpans.size(), "KV page span count mismatch");
++    for (size_t s = 0; s < coldSpans.size(); ++s) {
++      require(coldSpans[s].size() == warmSpans[s].size(), "KV page span size mismatch");
++      std::memcpy(warmSpans[s].data(), coldSpans[s].data(), coldSpans[s].size());
++    }
++    const auto finish = [&](model::Runtime &rt, uint64_t id) {
++      BatchPlan p2Plan{.kind = WorkKind::Prefill, .items = {{id, 8, 0}}, .decodeStage = DecodeStage::Regular};
++      ModelBatchItem p2Item{id, 32, 8, pageTable, 1};
++      p2Item.inputTokens = std::span(prompt).subspan(32);
++      const auto p2Res = rt.prefill(p2Plan, std::span(&p2Item, 1));
++      require(p2Res.size() == 1 && p2Res[0].failure.empty() && p2Res[0].firstToken.has_value(),
++              "suffix prefill failed under LoopCD");
++      std::vector<uint32_t> out{*p2Res[0].firstToken};
++      uint64_t pos = prompt.size();
++      for (int d = 0; d < 2; ++d) {
++        BatchPlan dp{.kind = WorkKind::Decode, .items = {{id, 0}}, .decodeStage = DecodeStage::Regular};
++        ModelBatchItem di{id, pos, 0, pageTable, 1};
++        const auto dr = rt.decode(dp, std::span(&di, 1));
++        require(dr.size() == 1 && dr[0].failure.empty(), "decode failed under LoopCD");
++        for (uint32_t tok : dr[0].outputTokens) out.push_back(tok);
++        pos += dr[0].outputTokens.size();
++      }
++      return out;
++    };
++    const auto coldOut = finish(coldRuntime, coldReq.id);
++    model::RuntimeContext warmCtx{backend, *m, *warmPages, warmStates, operators, nullptr, nullptr, nullptr,
++                                  model::VerifyRows::All, {}, {}, {}, 1};
++    model::Runtime warmRuntime(warmCtx);
++    EngineRequest warmReq;
++    warmReq.id = 20;
++    warmReq.prompt = prompt;
++    warmReq.maxNewTokens = 5;
++    warmReq.sampling.temperature = 0.0F;
++    warmRuntime.beginColdRequest(warmReq.modelView(), 0);
++    require(!warmRuntime.beginRestore(warmReq.id, 32, cached, true, {}),
++            "warm restore unexpectedly requested an async disk read");
++    warmRuntime.setDraftContextPlan(warmReq.id, planDraftContext(32, 40, {}));
++    const auto warmOut = finish(warmRuntime, warmReq.id);
++    require(coldOut == warmOut, "cold vs warm prefix-cache restore diverged under LoopCD");
++    coldRuntime.end(coldReq.id);
++    warmRuntime.end(warmReq.id);
++  }
++}
++
+ } // namespace
+ 
+ int main(int argc, char **argv) {
+@@ -2548,6 +2918,8 @@ int main(int argc, char **argv) {
+       testARelaunchKeepsTheLanesNote(argv[1]);
+       testSpilledRuntimeBoundary(argv[1]);
+       testThePlanCountsTheSpilledKvReadersTables(argv[1]);
++      testLoopRankNotDivisibleBy32Prefill(argv[1]);
++      testLoopCdCachesCostsAndEndToEnd(argv[1]);
+       {
+         const test::TemporaryDirectory root("splash-moe");
+         const RuntimeResourcesConfig moe = moeConfig(argv[1], root.path());
+diff --git a/dev/tests/install/test_launcher.py b/dev/tests/install/test_launcher.py
+index 7d7e68136..4ebc72f60 100644
+--- a/dev/tests/install/test_launcher.py
++++ b/dev/tests/install/test_launcher.py
+@@ -675,6 +675,8 @@ def test_the_apps_launch_options_are_the_serve_options(self):
+             "--mmproj",
+             "--chat-template-file",
+             "--loop-adapter",
++            "--loop-cd-omega",
++            "--loop-cd-ref",
+             "--reasoning-effort",
+         }
+         self.assertIn("--max-memory", flags)
+diff --git a/dev/tests/server/test_serve_options.py b/dev/tests/server/test_serve_options.py
+index bf314e65d..87df9feba 100644
+--- a/dev/tests/server/test_serve_options.py
++++ b/dev/tests/server/test_serve_options.py
+@@ -126,6 +126,35 @@ def values(flag, accepted, refused, repeatable=False):
+         {str(LOOP_ADAPTER): LOOP_ADAPTER},
+         ("", str(LOOP_ADAPTER.parent)),
+     ),
++    "--loop-cd-omega": (
++        [
++            ([f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=0"], 0.0),
++            ([f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=-0.0"], 0.0),
++            ([f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=0.15"], 0.15),
++            ([f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=4"], 4.0),
++        ],
++        [
++            ["--loop-cd-omega=0.15"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=-0.1"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=4.1"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=nan"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=inf"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=1e-50"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-omega=omega"],
++        ],
++    ),
++    "--loop-cd-ref": (
++        [
++            ([f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-ref=first"], "first"),
++            ([f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-ref=prev"], "prev"),
++        ],
++        [
++            ["--loop-cd-ref=first"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-ref="],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-ref=last"],
++            [f"--loop-adapter={LOOP_ADAPTER}", "--loop-cd-ref=FIRST"],
++        ],
++    ),
+     "--weights": values(
+         "--weights",
+         {"original": "original", "auto": "auto"},
+@@ -602,6 +631,48 @@ def test_a_relaunch_asks_for_the_first_context_as_relaunch_context(self):
+             ],
+         )
+ 
++    def test_loop_cd_omega_error_messages(self):
++        with self.assertRaisesRegex(
++            api.serve_options.argparse.ArgumentTypeError,
++            r"requires a number in \[0, 4\]",
++        ):
++            api.serve_options.parse_loop_cd_omega("4.1")
++        with self.assertRaisesRegex(
++            api.serve_options.argparse.ArgumentTypeError,
++            r"is too small for fp32 without becoming 0",
++        ):
++            api.serve_options.parse_loop_cd_omega("1e-50")
++
++    def test_loop_cd_options_reach_native_command(self):
++        model = "community/custom-splash"
++        package = api.ROOT / "install/models" / model
++        args = api.parse_args(
++            [
++                str(package),
++                "--model",
++                model,
++                f"--loop-adapter={LOOP_ADAPTER}",
++                "--loop-cd-omega=0.15",
++                "--loop-cd-ref=prev",
++            ]
++        )
++        self.assertEqual(
++            api._native_command(args, args.model_root),
++            [
++                args.binary,
++                "serve-native",
++                args.model_root,
++                "auto",
++                "auto",
++                "--loop-adapter",
++                str(LOOP_ADAPTER),
++                "--loop-cd-omega",
++                "0.15",
++                "--loop-cd-ref",
++                "prev",
++            ],
++        )
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/dev/tests/server_fixtures.py b/dev/tests/server_fixtures.py
+index fd49702fc..f029ff15b 100644
+--- a/dev/tests/server_fixtures.py
++++ b/dev/tests/server_fixtures.py
+@@ -968,6 +968,8 @@ def main_args(**overrides):
+             "recalibrate_ane": False,
+             "activations": None,
+             "loop_adapter": None,
++            "loop_cd_omega": None,
++            "loop_cd_ref": None,
+             "verify_rows": "auto",
+             "max_image_pixels": images.MAX_PIXELS,
+             "request_timeout": None,
+diff --git a/dev/tools/check_architecture.py b/dev/tools/check_architecture.py
+index 906f2441f..2c8d4b383 100644
+--- a/dev/tools/check_architecture.py
++++ b/dev/tools/check_architecture.py
+@@ -411,8 +411,10 @@
+ # model's inspection applies (model::withLoopAdapter). 35,206 adds 5 for a
+ # lane free to run, which keeps no retry time (Engine::tick). 35,212 adds 6 for
+ # a lane's window-part read that has not started when a failed read poisons
+-# its block, which fails with it (Cache::pollTierTransfers).
+-ENGINE_LINE_BUDGET = 35_212
++# its block, which fails with it (Cache::pollTierTransfers). 35,233 adds 21 for
++# serve-native's --loop-cd-omega and --loop-cd-ref overrides on --loop-adapter
++# (NativeArguments).
++ENGINE_LINE_BUDGET = 35_233
+ C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
+ HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
+ C_LIKE_COMMENT = re.compile(
+diff --git a/docs/models.md b/docs/models.md
+index a95cb9589..8ed802645 100644
+--- a/docs/models.md
++++ b/docs/models.md
+@@ -983,13 +983,20 @@ gives the base model's tokens exactly, three passes and all. The adapter's files
+ count in the model's identity, so neither the base model nor another adapter
+ reuses its cached prefixes.
+ 
+-Splash runs the release's open-channel recurrence alone: a manifest with
+-`loop_cd_omega` other than 0 (LoopCD), `mixer_source` other than `core_exit`,
+-`s_hat_mode` other than `rms_match`, `delta_rms_match` false, `sushi_compat`
+-true (the release's `sushi` folders), LoRA layers or DFlash bridges, or a loop that is not whole periods of the attention layers
+-after the PLE layer, is refused, as is any tensor the steps do not read and a
+-target of another family. Without `--loop-adapter` nothing of the loop runs or
+-is allocated: Qwen4-35B-A3B serves as before.
++Splash runs the release's open-channel recurrence with optional 4-stream FP32
++LoopCD-Hidden (`--loop-cd-omega`, `--loop-cd-ref`, or `loop_cd_omega` in
++`[0, 4]` and `loop_cd_ref` `"first"` or `"prev"` in the manifest): at the final
++pass's exit before the coda, `cd = f + omega * (f - ref)` is matched per stream
++to the RMS of `f` (`eps = 1e-6`), leaving `omega = 0` with zero extra dispatch
++or reference buffer; a non-zero LoopCD setting counts in the model's identity
++so its cached prefixes stay apart. A manifest with `loop_cd_omega` outside
++`[0, 4]`, `loop_cd_rms_mode` other than `per_stream`, `loop_cd_rms_match`
++false, `mixer_source` other than `core_exit`, `s_hat_mode` other than
++`rms_match`, `delta_rms_match` false, `sushi_compat` true (the release's `sushi`
++folders), LoRA layers or DFlash bridges, or a loop that is not whole periods of
++the attention layers after the PLE layer, is refused, as is any tensor the
++steps do not read and a target of another family. Without `--loop-adapter`
++nothing of the loop runs or is allocated: Qwen4-35B-A3B serves as before.
+ 
+ ## Vision
+ 
+diff --git a/docs/package.md b/docs/package.md
+index 53478d94e..86d8e61fe 100644
+--- a/docs/package.md
++++ b/docs/package.md
+@@ -106,7 +106,7 @@ coding agents with `splash AGENT --port PORT`, typed into a new terminal of the
+ window's drawer in the folder the agents work in, the last one chosen, whose
+ environment holds the running server's API key. Its launch options are every option `splash serve` takes but the
+ ones of one model (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`,
+-`--chat-template-file`, `--loop-adapter`), the ones it
++`--chat-template-file`, `--loop-adapter`, `--loop-cd-omega`, `--loop-cd-ref`), the ones it
+ sets itself and `--reasoning-effort`, which it leaves to the command line,
+ from one table (`LaunchOption.all`) the tests hold to `splash serve --help`. It offers a model only those its family can use, and passes
+ no other: at launch it runs `install/families.py`, which reports for each
+diff --git a/docs/server.md b/docs/server.md
+index 095f17e14..f2bf01a05 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -238,6 +238,8 @@ paths for `--model-dir`, `--draft-model` and `--mmproj`.
+ | `--recalibrate-ane` | Off | Calibrate the Neural Engine's share of long prompts again at this start instead of taking the one this Mac kept, as after a start beside another client of the Neural Engine; needs the Neural Engine, which `--disable-ane` turns off. See [Neural Engine prefill](internals.md#neural-engine-prefill). |
+ | `--activations` | `auto`; Inkling-2 and Qwen4-35B-A3B: `bf16` | On M5 and later Macs, whose GPUs multiply int8 at twice their bf16 rate, `auto` rounds activations to int8 where that is faster and leaves the others bf16: prefill chunks of more than 64 rows through a target's MLX 4-, 5- and 8-bit weights in groups of 64 and its Q8_0 weights (a GGUF's attention and GDN projections), a resident MoE model's MLX 4- and 5-bit experts too in chunks of six or more routes an expert (192 rows on Qwen3.6-35B-A3B), rounded per row and 64 inputs, about a quarter less time to the first token on Qwen3.8-27B MLX 4-bit; a Ternary-Bonsai (rotated PQ2_0) model's decode, its vocabulary heads included, in every projection plan of 16 rows or more whatever its lanes, 13-16% less time a cycle on a 20-core M5 Pro; and attention over the INT8 KV cache where a split reads 8 pages or more, 4-7% sooner first tokens at 32K-64K (see [KV cache precision](#kv-cache-precision)). An image encode keeps every activation bf16 under either value, an Inkling 2 Q8_0 projector's too ([Vision](models.md#vision)). `bf16` is a precision opt-out for evaluations and bf16 parity: every activation stays bf16, and a [persistent cache](#persistent-cache) keeps what it computes apart from what an `auto` run computed, so neither restores the other's. What `auto` costs, as next-token KL against bf16: about 2.2e-3 for Qwen3.8-27B MLX 4-bit's prefill on the GPU alone, 2.8e-4 for Bonsai's decode, and with INT8 queries 1.37x the KL the INT8 KV cache alone gives Qwen3.8-27B. The Neural Engine split, which multiplies its part in int8 whatever this option, has its own switch, `--disable-ane`. Each start prints one line once its warmup has planned every class of chunk and step, `Runtime precision on GPU family N with C cores: …`, that names how the target's 16-bit projections loaded (`--weights`: `q8, 16-bit projections as Q8_0` or `published, as their files store them`), the KV format, the cached states' storage and the activations it runs at: under `auto`, the int8 paths this model's plans took on that GPU (prefill chunks of more than 64 rows, rotated PQ2_0 projections in decode and in prefill chunks of up to 32 rows) and whether its attention scores INT8 queries over long histories, none of them on a Mac before M5; and whether a Neural Engine split serves, which multiplies its share in int8; `/status` reports `--cached-states` and `--activations` as `identity.cache.cached_states` and `activations`, beside the KV format. See [kernel selection](internals.md#kernel-selection). Inkling-2's default is `bf16`, since `auto` takes only about 3 to 8% off its prompts, and Qwen4-35B-A3B's, since its GGUFs' int8 paths take nothing off its prompts (4K and 32K prefill within 2%) while moving its next tokens most of any precision option (median KL 7.7e-3 against bf16); `--activations auto` gives either `auto`. |
+ | `--loop-adapter` | none | A looped Qwen4 adapter's folder, `loop_adapter_mlx.json` and `loop_adapter_mlx.safetensors` as [Looped-Qwen4-35B-A3B](https://huggingface.co/sliderforthewin/Looped-Qwen4-35B-A3B) ships them (its `mlx/default_t2` or `mlx/default_t3`): the target runs the loop the manifest names, its middle layers two or three times a token. Qwen4-35B-A3B alone; see [loop adapters](models.md#loop-adapters). |
++| `--loop-cd-omega` | manifest (`0`) | Contrastive decoding weight in `[0, 4]` for 4-stream FP32 LoopCD-Hidden at the final loop pass exit, overriding the manifest's `loop_cd_omega`; requires `--loop-adapter` (`0` turns LoopCD off). |
++| `--loop-cd-ref` | manifest (`first`) | Reference pass exit for LoopCD-Hidden, overriding `loop_cd_ref`: `first` (pass 0's exit) or `prev` (pass `T - 2`'s exit); requires `--loop-adapter`. |
+ | `--verify-rows` | `auto` | The rows decode cycles verify: `auto` gives each cycle the step of the most expected accepted tokens per cost, by the costs the Mac measured at a start and what its cycles show a long history adds to them (on a target whose experts stream, the rows whose chance of a token is worth their time by its cycles' cost line, within a step of the expert store's 32 rows), which is faster but makes greedy and seeded outputs vary from run to run; `all` verifies every row of a draft's block a lane the output limit leaves, so those outputs repeat when a request runs alone with the same cached prefixes; on a target whose experts stream, its steps of five lanes or more pass the expert store's 32 rows and load their experts in two rounds. See [drafts](models.md#drafts) and [sampling](api.md#sampling). |
+ | `--allow-idle-sleep` | Off | Let the Mac sleep automatically while requests run; by default it stays awake until they finish (the display may still sleep). |
+ 
+diff --git a/runtime/engine/NativeArguments.cpp b/runtime/engine/NativeArguments.cpp
+index e5069247a..cf61f435e 100644
+--- a/runtime/engine/NativeArguments.cpp
++++ b/runtime/engine/NativeArguments.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/NativeArguments.hpp"
++#include "ops/HyperConnection.hpp"
+ 
+ #include <charconv>
+ #include <cmath>
+@@ -104,10 +105,12 @@ std::filesystem::path requireModelRoot(std::string_view argument) {
+ // The model `root` holds (model::inspectModelRoot), with its loop adapter
+ // (model::withLoopAdapter), whose refusal is the root's.
+ model::ModelDescriptor inspectModel(const std::filesystem::path &root,
+-                                    const std::optional<std::filesystem::path> &loopAdapter) {
++                                    const std::optional<std::filesystem::path> &loopAdapter,
++                                    std::optional<double> loopCdOmega,
++                                    std::optional<model::LoopCdRef> loopCdRef) {
+   try {
+     model::ModelDescriptor model = model::inspectModelRoot(root);
+-    return loopAdapter ? model::withLoopAdapter(std::move(model), *loopAdapter) : model;
++    return loopAdapter ? model::withLoopAdapter(std::move(model), *loopAdapter, loopCdOmega, loopCdRef) : model;
+   } catch (const std::exception &error) {
+     throw ModelRootError(error.what());
+   }
+@@ -122,6 +125,8 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+   // Read once the model's own context is known.
+   std::optional<std::string_view> relaunchContext;
+   std::optional<std::filesystem::path> loopAdapter;
++  std::optional<double> loopCdOmega;
++  std::optional<model::LoopCdRef> loopCdRef;
+   int next = 5;
+   if (next < argc && !std::string_view(argv[next]).starts_with("--")) {
+     const std::string_view quota(argv[next++]);
+@@ -213,6 +218,18 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+       relaunchContext = value;
+     } else if (option == "--loop-adapter") {
+       loopAdapter = std::filesystem::absolute(std::filesystem::path(value));
++    } else if (option == "--loop-cd-omega") {
++      double omega = 0.0;
++      if (!parseFinite(value, omega) || omega < 0.0 || omega > ops::HyperConnection::kMaximumLoopCdOmega)
++        throw UsageError("--loop-cd-omega requires a number in [0, " +
++                         std::to_string(static_cast<int>(ops::HyperConnection::kMaximumLoopCdOmega)) + "]");
++      if (omega != 0.0 && static_cast<float>(omega) == 0.0F)
++        throw UsageError("--loop-cd-omega is too small for fp32 without becoming 0");
++      loopCdOmega = omega;
++    } else if (option == "--loop-cd-ref") {
++      if (value != "first" && value != "prev")
++        throw UsageError("--loop-cd-ref requires first or prev");
++      loopCdRef = value == "first" ? model::LoopCdRef::First : model::LoopCdRef::Prev;
+     } else {
+       throw UsageError("unexpected argument " + std::string(option));
+     }
+@@ -226,8 +243,12 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+     throw UsageError("--cache-history-spacing requires an SSD cache, which MAX_CACHE_DISK_BYTES 0 turns off");
+   if (!result.cacheRoot.empty() && !result.persistentCache)
+     throw UsageError("--cache-dir requires --persistent-cache on");
++  if (loopCdOmega && !loopAdapter)
++    throw UsageError("--loop-cd-omega requires --loop-adapter");
++  if (loopCdRef && !loopAdapter)
++    throw UsageError("--loop-cd-ref requires --loop-adapter");
+   result.modelRoot = requireModelRoot(argv[2]);
+-  model::ModelDescriptor inspected = inspectModel(result.modelRoot, loopAdapter);
++  model::ModelDescriptor inspected = inspectModel(result.modelRoot, loopAdapter, loopCdOmega, loopCdRef);
+   result.maxContext = parseMaxContext(argv[3]);
+   try {
+     result.model = model::servedFor(std::move(inspected), result.maxContext);
+diff --git a/runtime/metal/abi/HyperConnection.h b/runtime/metal/abi/HyperConnection.h
+index 690ac5398..0abdff0a3 100644
+--- a/runtime/metal/abi/HyperConnection.h
++++ b/runtime/metal/abi/HyperConnection.h
+@@ -66,3 +66,14 @@ struct HyperStreamMeanParams {
+ 
+ static_assert(sizeof(HyperStreamMeanParams) == 24,
+               "hyper-connection stream mean parameters are 24 bytes on both sides");
++
++// 4-stream FP32 LoopCD-Hidden (loop_adapter_cd_<hidden>,
++// kernels/shared/loop_adapter.metal): scales streams + omega * (streams - reference)
++// per stream to preserve each stream's RMS norm.
++struct HyperLoopCdParams {
++  uint32_t rows;
++  float omega;
++};
++
++static_assert(sizeof(HyperLoopCdParams) == 8,
++              "hyper-connection loop CD parameters are 8 bytes on both sides");
+diff --git a/runtime/metal/kernels/shared/loop_adapter.metal b/runtime/metal/kernels/shared/loop_adapter.metal
+index b02cf28fd..0e16c20ce 100644
+--- a/runtime/metal/kernels/shared/loop_adapter.metal
++++ b/runtime/metal/kernels/shared/loop_adapter.metal
+@@ -80,6 +80,39 @@ inline void loop_mixer_row(device float *streams, device const float *delta, dev
+   }
+ }
+ 
++// streams = cd * rms(streams) / rms(cd), per stream, where
++// cd = streams + omega * (streams - reference) and rms(x) = sqrt(mean(x^2) + eps).
++// Both RMS terms include kRmsEpsilon so exact cancellation stays finite.
++template <uint Hidden>
++inline void loop_cd_row(device float *streams, device const float *reference, float omega, uint row, uint tid,
++                        uint lane, uint sg, threadgroup float *scratch) {
++  constexpr uint kValues = Hidden / kRowThreads;
++  const ulong base = ulong(row) * kStreams * Hidden;
++  float final_squares[kStreams] = {}, cd_squares[kStreams] = {};
++  float cd_values[kStreams][kValues];
++  for (uint s = 0; s < kStreams; ++s)
++    for (uint i = 0; i < kValues; ++i) {
++      const uint c = s * Hidden + tid + i * kRowThreads;
++      const float f = streams[base + c], r = reference[base + c];
++      const float cd = f + omega * (f - r);
++      cd_values[s][i] = cd;
++      final_squares[s] += f * f;
++      cd_squares[s] += cd * cd;
++    }
++  reduce_streams(final_squares, kStreams, scratch, lane, sg);
++  reduce_streams(cd_squares, kStreams, scratch, lane, sg);
++  for (uint s = 0; s < kStreams; ++s) {
++    // Exact equality guard prevents fast-math sqrt(x) / sqrt(x) != 1.0f at fixed points (f == r).
++    const float scale = final_squares[s] == cd_squares[s]
++                            ? 1.0f
++                            : sqrt(final_squares[s] / Hidden + kRmsEpsilon) / sqrt(cd_squares[s] / Hidden + kRmsEpsilon);
++    for (uint i = 0; i < kValues; ++i) {
++      const uint c = s * Hidden + tid + i * kRowThreads;
++      streams[base + c] = cd_values[s][i] * scale;
++    }
++  }
++}
++
+ #define LOOP_ADAPTER_KERNELS(hidden)                                                                            \
+   kernel void loop_adapter_entry_##hidden(                                                                       \
+       device float *streams [[buffer(0)]], device float *exits [[buffer(1)]],                                    \
+@@ -102,6 +135,15 @@ inline void loop_mixer_row(device float *streams, device const float *delta, dev
+     threadgroup float scratch[kSimdgroups * kStreams];                                                           \
+     if (row >= p.rows) return;                                                                                   \
+     loop_mixer_row<hidden>(streams, delta, kappa, gamma, row, tid, lane, sg, scratch);                           \
++  }                                                                                                              \
++  kernel void loop_adapter_cd_##hidden(                                                                          \
++      device float *streams [[buffer(0)]], device const float *reference [[buffer(1)]],                          \
++      constant HyperLoopCdParams &p [[buffer(2)]], uint row [[threadgroup_position_in_grid]],                    \
++      uint tid [[thread_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]],                         \
++      uint sg [[simdgroup_index_in_threadgroup]]) {                                                              \
++    threadgroup float scratch[kSimdgroups * kStreams];                                                           \
++    if (row >= p.rows) return;                                                                                   \
++    loop_cd_row<hidden>(streams, reference, p.omega, row, tid, lane, sg, scratch);                               \
+   }
+ 
+ HYPER_CONNECTION_NORM_WIDTHS(LOOP_ADAPTER_KERNELS)
+diff --git a/runtime/model/ModelDescriptor.hpp b/runtime/model/ModelDescriptor.hpp
+index 2641a295d..6e8080b9d 100644
+--- a/runtime/model/ModelDescriptor.hpp
++++ b/runtime/model/ModelDescriptor.hpp
+@@ -108,9 +108,12 @@ inspectModelRoot(const std::filesystem::path &root);
+ // manifest's loop over the target's layers (Qwen4ExpLayout::withLoop), the
+ // KV and state of every layer application, the draft reading the last pass's
+ // rows of each layer it reads, and a source identity of the adapter's files
+-// too. std::invalid_argument for a target other than a Qwen4 one, or a
+-// manifest whose loop or steps Splash does not run.
+-[[nodiscard]] ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::path &adapter);
++// and effective LoopCD configuration too. std::invalid_argument for a target
++// other than a Qwen4 one, or a manifest whose loop or steps Splash does not
++// run.
++[[nodiscard]] ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::path &adapter,
++                                              std::optional<double> loopCdOmega = std::nullopt,
++                                              std::optional<LoopCdRef> loopCdRef = std::nullopt);
+ 
+ // What a family's layout gives the options a start takes, which the
+ // installer reports to the app (the engine's families command): whether its
+diff --git a/runtime/model/ModelDescriptor.mm b/runtime/model/ModelDescriptor.mm
+index 79e00e522..a267e64bc 100644
+--- a/runtime/model/ModelDescriptor.mm
++++ b/runtime/model/ModelDescriptor.mm
+@@ -9,6 +9,7 @@
+ #include "metal/abi/ExecutionGeometry.h"
+ #include "metal/abi/PagedAttention.h"
+ #include "metal/abi/Vision.h"
++#include "ops/HyperConnection.hpp"
+ #include "ops/MoE.hpp"
+ 
+ #import <Foundation/Foundation.h>
+@@ -16,6 +17,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdint>
++#include <cstring>
+ #include <initializer_list>
+ #include <numeric>
+ #include <optional>
+@@ -33,6 +35,21 @@
+ // this is not one and is not read.
+ constexpr uint64_t kMaximumJsonBytes = 1 << 20;
+ 
++// Validate LoopCD omega in [0, kMaximumLoopCdOmega], canonicalizing ±0.0 to 0.0F
++// and rejecting non-zero FP64 inputs that underflow to 0.0F.
++float validateLoopCdOmega(double raw, std::string_view label) {
++  if (!std::isfinite(raw) || raw < 0.0 || raw > ops::HyperConnection::kMaximumLoopCdOmega) {
++    throw std::invalid_argument(std::string(label) + " must be in [0, " +
++                                std::to_string(static_cast<int>(ops::HyperConnection::kMaximumLoopCdOmega)) + "]");
++  }
++  if (raw == 0.0)
++    return 0.0F;
++  const float omega = static_cast<float>(raw);
++  if (omega == 0.0F)
++    throw std::invalid_argument(std::string(label) + " is too small for fp32 without becoming 0");
++  return omega;
++}
++
+ // The bytes of the file at `path`, which errors name as `label`.
+ NSData *readFile(const std::filesystem::path &path, std::string_view label) {
+   NSString *nativePath = [NSString stringWithUTF8String:path.c_str()];
+@@ -1076,6 +1093,10 @@ ModelDescriptor makeModelDescriptor(std::string name, TargetLayout target,
+   // A loop adapter's folder exactly with a looped target (withLoopAdapter).
+   const auto *qwen4 = std::get_if<Qwen4ExpLayout>(&target);
+   if (loopAdapter.has_value() != (qwen4 && qwen4->looped())) return false;
++  if (qwen4 && (!std::isfinite(qwen4->loopCdOmega) || qwen4->loopCdOmega < 0.0F ||
++                qwen4->loopCdOmega > ops::HyperConnection::kMaximumLoopCdOmega ||
++                (!qwen4->looped() && qwen4->loopCdOmega != 0.0F)))
++    return false;
+   if (name.empty() || targetSource == TargetSource{} || visionSource == VisionSource{} ||
+       !capabilities.vocabularySize ||
+       !capabilities.maximumContextTokens ||
+@@ -1129,7 +1150,8 @@ ModelDescriptor servedFor(ModelDescriptor model, uint32_t contextTokens) {
+   return model;
+ }
+ 
+-ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::path &adapter) {
++ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::path &adapter,
++                                std::optional<double> loopCdOmega, std::optional<LoopCdRef> loopCdRef) {
+   @autoreleasepool {
+     const auto *target = std::get_if<Qwen4ExpLayout>(&model.target);
+     if (!target || !target->hyperConnected())
+@@ -1139,14 +1161,33 @@ ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::pa
+     const std::string weightsDigest = fileDigest(adapter / kLoopAdapterWeights, "loop adapter weights");
+     // The open-channel recurrence the target's loop steps run
+     // (model/Qwen4Loop.hpp): each pass's entry from the pass before's exit
+-    // and the loop's anchor, matched in RMS, and its mixers from that exit;
+-    // no contrast after the loop, no LoRA and no draft bridges.
++    // and the loop's anchor, matched in RMS, its mixers from that exit, and
++    // per-stream RMS-matched LoopCD-Hidden; no LoRA and no draft bridges.
+     const std::string_view where = "loop adapter";
+     requireEqual(requireString(manifest, @"format", "loop adapter format"), "mlx_serve_looped_qwen4_exp_v1",
+                  "adapter", "loop adapter format");
+     requireNumbers(manifest, "adapter", where,
+                    {{"hc_count", target->hyperConnections}, {"hidden_size", target->hiddenSize},
+-                    {"loop_cd_omega", 0}, {"coda_lora_layers", 0}});
++                    {"coda_lora_layers", 0}});
++    float manifestOmega = 0.0F;
++    if (id omegaValue = stated(manifest, @"loop_cd_omega")) {
++      manifestOmega = validateLoopCdOmega(
++          requireNumber(omegaValue, "loop adapter loop_cd_omega").doubleValue, "loop adapter loop_cd_omega");
++    }
++    LoopCdRef manifestRef = LoopCdRef::First;
++    if (stated(manifest, @"loop_cd_ref")) {
++      const std::string ref = requireString(manifest, @"loop_cd_ref", "loop adapter loop_cd_ref");
++      if (ref == "first") manifestRef = LoopCdRef::First;
++      else if (ref == "prev") manifestRef = LoopCdRef::Prev;
++      else throw std::invalid_argument("loop adapter loop_cd_ref must be first or prev: " + ref);
++    }
++    if (stated(manifest, @"loop_cd_rms_mode"))
++      requireEqual(requireString(manifest, @"loop_cd_rms_mode", "loop adapter loop_cd_rms_mode"), "per_stream",
++                   "adapter", "loop adapter loop_cd_rms_mode");
++    requireStatedBooleans(manifest, where, {{"loop_cd_rms_match", true}});
++    const float effectiveOmega =
++        loopCdOmega ? validateLoopCdOmega(*loopCdOmega, "loop_cd_omega") : manifestOmega;
++    const LoopCdRef effectiveRef = loopCdRef.value_or(manifestRef);
+     requireEqual(requireString(manifest, @"mixer_source", "loop adapter mixer_source"), "core_exit", "adapter",
+                  "loop adapter mixer_source");
+     requireEqual(requireString(manifest, @"s_hat_mode", "loop adapter s_hat_mode"), "rms_match", "adapter",
+@@ -1166,14 +1207,21 @@ ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::pa
+       throw std::invalid_argument("the loop adapter's loop does not fit " + std::string(target->family) +
+                                   ": whole periods of its attention layers after its PLE layer, its mixers inside, "
+                                   "at least two passes");
+-    const Qwen4ExpLayout looped = target->withLoop(first, end, passes, mixers);
++    const Qwen4ExpLayout looped = target->withLoop(first, end, passes, mixers, effectiveOmega, effectiveRef);
+     // The draft reads each layer's last pass, whose rows the layers after it read.
+     for (uint32_t index = 0; index < model.draft.targetLayerCount; ++index)
+       model.draft.targetLayers[index] = looped.loop().lastApplication(model.draft.targetLayers[index]);
+     model.target = looped;
+     model.targetKvLayout = looped.kvLayout();
+     model.stateLayout.target = looped.gdnStateLayout();
+-    model.sourceIdentity = weightDigest(model.sourceIdentity + "\n" + manifestDigest + "\n" + weightsDigest);
++    std::string identity = model.sourceIdentity + "\n" + manifestDigest + "\n" + weightsDigest;
++    if (effectiveOmega != 0.0F || manifestOmega != 0.0F) {
++      uint32_t omegaBits = 0;
++      std::memcpy(&omegaBits, &effectiveOmega, sizeof(omegaBits));
++      identity += "\nloop-cd " + std::to_string(omegaBits) + " " +
++                  (effectiveRef == LoopCdRef::First ? "first" : "prev");
++    }
++    model.sourceIdentity = weightDigest(identity);
+     model.loopAdapter = adapter;
+     if (!model.valid()) throw std::invalid_argument("the looped model is invalid");
+     return model;
+diff --git a/runtime/model/Qwen4Exp.hpp b/runtime/model/Qwen4Exp.hpp
+index 4f3de9355..988ef1113 100644
+--- a/runtime/model/Qwen4Exp.hpp
++++ b/runtime/model/Qwen4Exp.hpp
+@@ -72,6 +72,10 @@ struct Qwen4ExpLayout final : QwenHybridLayout {
+   uint32_t loopEndLayer = 0;
+   uint32_t loopPasses = 1;
+   uint64_t loopMixerLayers = 0;
++  // LoopCD-Hidden after the final core pass: extrapolates the final exit
++  // streams against pass 0 (First) or pass loopPasses - 2 (Prev) when nonzero.
++  float loopCdOmega = 0.0F;
++  LoopCdRef loopCdRef = LoopCdRef::First;
+ 
+   // Qwen3.8-Flash-Next's, its first family (kFamilies).
+   constexpr Qwen4ExpLayout()
+@@ -121,6 +125,13 @@ struct Qwen4ExpLayout final : QwenHybridLayout {
+   bool operator==(const Qwen4ExpLayout &) const = default;
+ 
+   [[nodiscard]] constexpr bool looped() const noexcept { return loopPasses > 1; }
++  [[nodiscard]] constexpr bool loopCd() const noexcept { return looped() && loopCdOmega != 0.0F; }
++  // Pass 0 and pass T - 2 coincide when T == 2, and loopExit already holds
++  // pass T - 2's exit streams through the final pass; a carried copy of
++  // pass 0 is needed only for First when T >= 3.
++  [[nodiscard]] constexpr bool loopCdSavesFirst() const noexcept {
++    return loopCd() && loopPasses >= 3 && loopCdRef == LoopCdRef::First;
++  }
+   [[nodiscard]] constexpr uint32_t weightLayers() const noexcept {
+     return layers - (loopPasses - 1) * (loopEndLayer - loopFirstLayer);
+   }
+@@ -140,13 +151,16 @@ struct Qwen4ExpLayout final : QwenHybridLayout {
+            (end - first) % fullAttentionPeriod == 0 && (!pleNgram || pleLayer < first) && (mixers & ~inside) == 0;
+   }
+   [[nodiscard]] constexpr Qwen4ExpLayout withLoop(uint32_t first, uint32_t end, uint32_t passes,
+-                                                  uint64_t mixers) const noexcept {
++                                                  uint64_t mixers, float cdOmega = 0.0F,
++                                                  LoopCdRef cdRef = LoopCdRef::First) const noexcept {
+     Qwen4ExpLayout looped = *this;
+     looped.layers = layers + (passes - 1) * (end - first);
+     looped.loopFirstLayer = first;
+     looped.loopEndLayer = end;
+     looped.loopPasses = passes;
+     looped.loopMixerLayers = mixers;
++    looped.loopCdOmega = cdOmega == 0.0F ? 0.0F : cdOmega;
++    looped.loopCdRef = cdRef;
+     return looped;
+   }
+   // The layout its weights load as: its own without the loop.
+@@ -156,6 +170,8 @@ struct Qwen4ExpLayout final : QwenHybridLayout {
+     base.loopFirstLayer = base.loopEndLayer = 0;
+     base.loopPasses = 1;
+     base.loopMixerLayers = 0;
++    base.loopCdOmega = 0.0F;
++    base.loopCdRef = LoopCdRef::First;
+     return base;
+   }
+ };
+@@ -240,7 +256,11 @@ static_assert([] {
+       return false;
+   return looped.layers == 72 && looped.weightLayout() == kQwen4_35BLayout && loop.weightLayer(28) == 12 &&
+          loop.pass(59) == 2 && loop.weightLayer(60) == 28 && loop.lastApplication(19) == 51 &&
+-         loop.lastApplication(35) == 67 && looped.attentionLayerCount() == 18 && !looped.loopFits(12, 28, 3, mixers);
++         loop.lastApplication(35) == 67 && looped.attentionLayerCount() == 18 && !looped.loopFits(12, 28, 3, mixers) &&
++         !looped.loopCd() && !looped.loopCdSavesFirst() &&
++         kQwen4_35BLayout.withLoop(12, 28, 3, mixers, 0.15F, LoopCdRef::First).loopCdSavesFirst() &&
++         !kQwen4_35BLayout.withLoop(12, 28, 3, mixers, 0.15F, LoopCdRef::Prev).loopCdSavesFirst() &&
++         !kQwen4_35BLayout.withLoop(12, 28, 2, mixers, 0.25F, LoopCdRef::First).loopCdSavesFirst();
+ }());
+ 
+ // The longest n-gram the PLE hash mixes (metal/abi/NgramEmbedding.h).
+diff --git a/runtime/model/Qwen4ExpTarget.cpp b/runtime/model/Qwen4ExpTarget.cpp
+index 5aba1f431..147fa98bb 100644
+--- a/runtime/model/Qwen4ExpTarget.cpp
++++ b/runtime/model/Qwen4ExpTarget.cpp
+@@ -176,9 +176,15 @@ bool Qwen4ExpTarget::attends(uint32_t index) const {
+   return std::holds_alternative<QwenAttentionWeights>(applications_[index]->mixer);
+ }
+ 
++bool Qwen4ExpTarget::endsLoopCd(uint32_t index) const {
++  if (!weights_.layout.loopCd()) return false;
++  const LayerLoop loop = weights_.layout.loop();
++  return index == loop.first + loop.passes * loop.loopLayers() - 1;
++}
++
+ bool Qwen4ExpTarget::defersCombine(const PrefillStep &step, uint32_t index) const {
+   const bool next = index + 1 < applications_.size();
+-  const bool readsStreams = next && (applications_[index + 1]->ple || loops(index + 1));
++  const bool readsStreams = endsLoopCd(index) || (next && (applications_[index + 1]->ple || loops(index + 1)));
+   return step.decode && !readsStreams && (geometry_.draftReadsNextMix || !geometry_.captureSlot(index));
+ }
+ 
+@@ -273,6 +279,8 @@ void Qwen4ExpTarget::addLoop(PrefillStep &step, uint32_t index) const {
+   }
+   const Qwen4LoopPass &gates = adapter.passes[pass - 1];
+   if (layer == loop.first) {
++    if (pass == 1 && weights_.layout.loopCdSavesFirst())
++      ops::RowCopy::add(step.graph, h.streams, {0, 2 * width, 0}, h.loopCdRef, {0, 2 * width, 0}, rows, 2 * width);
+     // The entry's projection input: the exit's norm, then the anchor's.
+     ops::HyperConnection::addNorm(step.graph, h.streams, adapter.exitNorm, {}, h.normalized, {}, hs, rows);
+     ops::RowCopy::add(step.graph, h.normalized, {0, width, 0}, h.loopInput, {0, 2 * width, 0}, rows, width);
+@@ -299,10 +307,18 @@ void Qwen4ExpTarget::addLoopProjection(PrefillStep &step, metal::MetalBuffer inp
+   const auto segment = [](const ops::Projection &projection) -> const ops::QuantizedSegment & {
+     return projection.blocks().segments.front();
+   };
++  // Neural-accelerator float matmul requires K % 32 == 0; readQwen4Loop allows
++  // any projection rank divisible by 8 (e.g. 8, 16, or 24, though released
++  // mlx/default_t{2,3} projections have rank 128), so up-projections fall back
++  // to the simdgroup tile when rank is not divisible by 32.
++  const auto tileFor = [&](const ops::Projection &projection, const ops::QuantizedSegment &weights) {
++    return weights.inputSize % 32 ? ops::FloatTile::Simdgroup
++                                  : linear.ggufFloatTile(step.rows, projection.outputSize, weights.formatId);
++  };
+   ops::addGgufFloat(step.graph, std::move(input), segment(down), step.scratch.low, step.rows, down.outputSize, 0,
+-                    ops::FloatOutput::BFloat16, linear.ggufFloatTile(step.rows, down.outputSize, segment(down).formatId));
++                    ops::FloatOutput::BFloat16, tileFor(down, segment(down)));
+   ops::addGgufFloat(step.graph, step.scratch.low, segment(up), step.scratch.loopDelta, step.rows, up.outputSize, 0,
+-                    ops::FloatOutput::Float32, linear.ggufFloatTile(step.rows, up.outputSize, segment(up).formatId));
++                    ops::FloatOutput::Float32, tileFor(up, segment(up)));
+ }
+ 
+ const ops::BlockMoeWeights *Qwen4ExpTarget::moe(uint32_t index) const { return &applications_[index]->ffn; }
+@@ -312,6 +328,11 @@ void Qwen4ExpTarget::addPrefillExperts(PrefillStep &step, uint32_t index) const
+   ops::MoE::addRouted(step.graph, step.ffn, applications_[index]->ffn, *step.moe);
+   if (!defersCombine(step, index))
+     ops::HyperConnection::addCombine(step.graph, h.streams, h.branch, h.weights, hyperShape(geometry_), step.rows);
++  if (endsLoopCd(index)) {
++    const metal::MetalBuffer &reference = weights_.layout.loopCdSavesFirst() ? h.loopCdRef : h.loopExit;
++    ops::HyperConnection::addLoopCd(step.graph, h.streams, reference, hyperShape(geometry_), step.rows,
++                                    weights_.layout.loopCdOmega);
++  }
+   // The draft reads a decode step's every row of the layers it captures: the
+   // mean of their streams, unless it reads the next layer's mix
+   // (addPrefillLayer).
+@@ -601,7 +622,7 @@ std::unique_ptr<QwenTarget> makeQwenTarget(const Qwen4ExpWeights &weights, const
+ 
+ QwenTargetScratchBytes qwenTargetScratchBytes(const Qwen4ExpLayout &layout, const QwenTargetGeometry &geometry,
+                                               uint32_t prefillChunks, uint64_t tableRowBytes) {
+-  return Qwen4Steps::scratchBytes(geometry, tableRowBytes, prefillChunks, layout.looped());
++  return Qwen4Steps::scratchBytes(geometry, tableRowBytes, prefillChunks, layout.looped(), layout.loopCdSavesFirst());
+ }
+ 
+ // A stage takes a prefill chunk's table rows, pleHeads() for each of its
+diff --git a/runtime/model/Qwen4ExpTarget.hpp b/runtime/model/Qwen4ExpTarget.hpp
+index f2e321e2c..7975790a8 100644
+--- a/runtime/model/Qwen4ExpTarget.hpp
++++ b/runtime/model/Qwen4ExpTarget.hpp
+@@ -132,6 +132,8 @@ class Qwen4ExpTarget final : public QwenTarget {
+   // Whether addLoop adds steps before application `index`, which read and
+   // write the streams.
+   [[nodiscard]] bool loops(uint32_t index) const;
++  // Whether application `index` ends the final core pass with LoopCD-Hidden.
++  [[nodiscard]] bool endsLoopCd(uint32_t index) const;
+   // The rows of `delta` (fp32 [streams][hidden]) of an adapter projection of
+   // bf16 `input`, through the step's mix rows.
+   void addLoopProjection(PrefillStep &step, metal::MetalBuffer input, const ops::Projection &down,
+diff --git a/runtime/model/Qwen4Loop.hpp b/runtime/model/Qwen4Loop.hpp
+index e8c7b9f07..d900d3ce2 100644
+--- a/runtime/model/Qwen4Loop.hpp
++++ b/runtime/model/Qwen4Loop.hpp
+@@ -39,6 +39,10 @@ struct Qwen4ExpLayout;
+ inline constexpr std::string_view kLoopAdapterManifest = "loop_adapter_mlx.json";
+ inline constexpr std::string_view kLoopAdapterWeights = "loop_adapter_mlx.safetensors";
+ 
++// Which pass's core exit streams LoopCD-Hidden contrasts the final pass's
++// exit streams against: pass 0 (First) or pass T - 2 (Prev).
++enum class LoopCdRef : uint8_t { First, Prev };
++
+ // Two gate vectors of a step, fp32 [streams][hidden]: an entry's state and
+ // mix gates, a mixer's kappa and gamma.
+ struct Qwen4LoopGates final {
+diff --git a/runtime/model/Qwen4Steps.cpp b/runtime/model/Qwen4Steps.cpp
+index b916161a2..3464256e5 100644
+--- a/runtime/model/Qwen4Steps.cpp
++++ b/runtime/model/Qwen4Steps.cpp
+@@ -105,7 +105,8 @@ uint64_t keyFixedBytes(const QwenTargetGeometry &g, bool decode) {
+ // A prefill chunk's or a decode step's tensors; a streamed PLE table's rows
+ // are `pleRowBytes` each (zero for a table in memory). A looped layout's
+ // come last, so that the others sit where they do without a loop.
+-std::vector<Tensor> tensors(const QwenTargetGeometry &g, uint64_t pleRowBytes, bool decode, bool looped) {
++std::vector<Tensor> tensors(const QwenTargetGeometry &g, uint64_t pleRowBytes, bool decode, bool looped,
++                            bool loopCdRef) {
+   const uint32_t scoreRows = decode ? g.stepRows() : prefillScoreRows(g);
+   std::vector<Tensor> result{
+       {&Qwen4Scratch::streams, bytesFor<float>(g.streamWidth()), 0, true},
+@@ -150,6 +151,7 @@ std::vector<Tensor> tensors(const QwenTargetGeometry &g, uint64_t pleRowBytes, b
+     result.push_back({&Qwen4Scratch::loopExit, bytesFor<float>(g.streamWidth()), 0, true});
+     result.push_back({&Qwen4Scratch::loopInput, bytesFor<uint16_t>(2 * g.streamWidth()), 0, false});
+     result.push_back({&Qwen4Scratch::loopDelta, bytesFor<float>(g.streamWidth()), 0, false});
++    if (loopCdRef) result.push_back({&Qwen4Scratch::loopCdRef, bytesFor<float>(g.streamWidth()), 0, true});
+   }
+   return result;
+ }
+@@ -165,12 +167,13 @@ struct Layout final {
+   uint64_t decodeBytes = 0;
+ };
+ 
+-Layout layout(const QwenTargetGeometry &g, uint64_t pleRowBytes, uint32_t chunks, bool looped) {
++Layout layout(const QwenTargetGeometry &g, uint64_t pleRowBytes, uint32_t chunks, bool looped, bool loopCdRef) {
+   Layout result;
+-  for (const Tensor &tensor : tensors(g, pleRowBytes, false, looped))
++  for (const Tensor &tensor : tensors(g, pleRowBytes, false, looped, loopCdRef))
+     result.prefillBlocks += alignUp(bytesOf(tensor, kChunkRows)) * (tensor.carried ? chunks : 1);
+   result.prefillBytes = result.prefillBlocks + alignUp(chunkBlockBytes(g)) * chunks;
+-  for (const Tensor &tensor : tensors(g, pleRowBytes, true, looped)) result.decodeBlocks += alignUp(bytesOf(tensor, decodeStorageRows(g.lanes)));
++  for (const Tensor &tensor : tensors(g, pleRowBytes, true, looped, loopCdRef))
++    result.decodeBlocks += alignUp(bytesOf(tensor, decodeStorageRows(g.lanes)));
+   result.decodePrior = result.decodeBlocks + alignUp(g.lanes * kLaneBlockBytes);
+   result.decodeBytes = result.decodePrior + alignUp(bytesFor<uint32_t>(g.lanes * priorCount(g)));
+   return result;
+@@ -203,23 +206,24 @@ uint64_t pleRowBytes(const Qwen4ExpWeights &weights) {
+ Qwen4Steps::Qwen4Steps(const Qwen4ExpWeights &weights, const QwenTargetGeometry &geometry,
+                        metal::MetalBackend &backend, uint32_t prefillChunks)
+     : weights_(weights), geometry_(geometry), backend_(backend), prefillChunks_(prefillChunks),
+-      pleRowBytes_(pleRowBytes(weights)), looped_(weights.layout.looped()) {
++      pleRowBytes_(pleRowBytes(weights)), looped_(weights.layout.looped()),
++      loopCdRef_(weights.layout.loopCdSavesFirst()) {
+   // The hash keeps at most NGRAM_EMBEDDING_MAXIMUM_NGRAM tokens of a row's n-grams.
+   if (!prefillChunks_ || geometry_.pleNgram < 2 || geometry_.pleNgram > NGRAM_EMBEDDING_MAXIMUM_NGRAM)
+     throw std::invalid_argument("invalid Qwen4 step geometry");
+-  const Layout bytes = layout(geometry_, pleRowBytes_, prefillChunks_, looped_);
++  const Layout bytes = layout(geometry_, pleRowBytes_, prefillChunks_, looped_, loopCdRef_);
+   prefill_ = backend_.allocateBuffer(bytes.prefillBytes, metal::BufferStorage::Shared, "qwen4-prefill-scratch");
+   decode_ = backend_.allocateBuffer(bytes.decodeBytes, metal::BufferStorage::Shared, "qwen4-decode-scratch");
+   prefillBlocksOffset_ = bytes.prefillBlocks;
+   decodeBlocksOffset_ = bytes.decodeBlocks;
+   decodePriorOffset_ = bytes.decodePrior;
+   uint64_t cursor = 0;
+-  for (const Tensor &tensor : tensors(geometry_, pleRowBytes_, false, looped_)) {
++  for (const Tensor &tensor : tensors(geometry_, pleRowBytes_, false, looped_, loopCdRef_)) {
+     prefillTensors_.push_back({tensor.field, tensor.rowBytes, tensor.fixedBytes, tensor.carried, cursor});
+     cursor += alignUp(bytesOf(tensor, kChunkRows)) * (tensor.carried ? prefillChunks_ : 1);
+   }
+   cursor = 0;
+-  for (const Tensor &tensor : tensors(geometry_, pleRowBytes_, true, looped_)) {
++  for (const Tensor &tensor : tensors(geometry_, pleRowBytes_, true, looped_, loopCdRef_)) {
+     decodeTensors_.push_back({tensor.field, tensor.rowBytes, tensor.fixedBytes, tensor.carried, cursor});
+     cursor += alignUp(bytesOf(tensor, decodeStorageRows(geometry_.lanes)));
+   }
+@@ -230,8 +234,8 @@ Qwen4Steps::Qwen4Steps(const Qwen4ExpWeights &weights, const QwenTargetGeometry
+ }
+ 
+ QwenTargetScratchBytes Qwen4Steps::scratchBytes(const QwenTargetGeometry &geometry, uint64_t tableRowBytes,
+-                                                uint32_t prefillChunks, bool looped) {
+-  const Layout bytes = layout(geometry, tableRowBytes, prefillChunks, looped);
++                                                uint32_t prefillChunks, bool looped, bool loopCdRef) {
++  const Layout bytes = layout(geometry, tableRowBytes, prefillChunks, looped, loopCdRef);
+   return {bytes.prefillBytes, bytes.decodeBytes};
+ }
+ 
+diff --git a/runtime/model/Qwen4Steps.hpp b/runtime/model/Qwen4Steps.hpp
+index 01db891b0..9929e45f2 100644
+--- a/runtime/model/Qwen4Steps.hpp
++++ b/runtime/model/Qwen4Steps.hpp
+@@ -65,11 +65,13 @@ struct Qwen4Scratch final {
+   metal::MetalBuffer qsaRowMasks;
+   // A looped layout's adapter steps' (Qwen4ExpTarget::addLoop): the streams
+   // entering the loop's first pass and the pass before's exit, each a row's
+-  // through the loop, and the entry's projection input and a step's delta.
++  // through the loop, the entry's projection input, a step's delta, and
++  // pass 0's exit streams when LoopCD-Hidden contrasts against First at T >= 3.
+   metal::MetalBuffer loopAnchor;
+   metal::MetalBuffer loopExit;
+   metal::MetalBuffer loopInput;
+   metal::MetalBuffer loopDelta;
++  metal::MetalBuffer loopCdRef;
+   uint32_t scoreRows = 0;
+   uint32_t scoreStride = 0;
+   uint32_t maskWords = 0;
+@@ -107,9 +109,10 @@ class Qwen4Steps final {
+   Qwen4Steps(const Qwen4ExpWeights &weights, const QwenTargetGeometry &geometry, metal::MetalBackend &backend,
+              uint32_t prefillChunks);
+   // The scratch of a target whose streamed table's rows are `tableRowBytes`
+-  // each (zero: the table loads), and with a loop adapter's when `looped`.
++  // each (zero: the table loads), and with a loop adapter's when `looped`
++  // (plus pass 0's exit reference when `loopCdRef`).
+   [[nodiscard]] static QwenTargetScratchBytes scratchBytes(const QwenTargetGeometry &geometry, uint64_t tableRowBytes,
+-                                                           uint32_t prefillChunks, bool looped);
++                                                           uint32_t prefillChunks, bool looped, bool loopCdRef = false);
+   // What the constructor allocated, scratchBytes' of its geometry.
+   [[nodiscard]] QwenTargetScratchBytes allocatedBytes() const noexcept;
+ 
+@@ -179,6 +182,7 @@ class Qwen4Steps final {
+   // for a table in memory.
+   uint64_t pleRowBytes_ = 0;
+   bool looped_ = false;
++  bool loopCdRef_ = false;
+   // The prefill scratch: its tensors, a carried one's per chunk, then each
+   // chunk's QSA blocks from byte prefillBlocksOffset_. The decode scratch:
+   // its tensors for a step's most rows, then each lane's QSA blocks from byte
+diff --git a/runtime/ops/HyperConnection.cpp b/runtime/ops/HyperConnection.cpp
+index 36ea2bf24..05507afb2 100644
+--- a/runtime/ops/HyperConnection.cpp
++++ b/runtime/ops/HyperConnection.cpp
+@@ -3,6 +3,7 @@
+ #include "metal/abi/HyperConnection.h"
+ #include "ops/BufferExtent.hpp"
+ 
++#include <cmath>
+ #include <stdexcept>
+ #include <string>
+ #include <utility>
+@@ -171,4 +172,19 @@ void HyperConnection::addLoopMixer(metal::CommandGraph &graph, metal::MetalBuffe
+             {rows, 1, 1}, {kThreads, 1, 1});
+ }
+ 
++void HyperConnection::addLoopCd(metal::CommandGraph &graph, metal::MetalBuffer streams, metal::MetalBuffer reference,
++                                HyperShape shape, uint32_t rows, float omega) {
++  requireLoopShape(shape);
++  if (!rows) throw std::invalid_argument("invalid loop CD rows");
++  if (!std::isfinite(omega) || omega < 0.0F || omega > kMaximumLoopCdOmega) {
++    throw std::invalid_argument("loop CD omega must be finite in [0, " +
++                                std::to_string(static_cast<int>(kMaximumLoopCdOmega)) + "]");
++  }
++  requireBytes(streams, streamBytes(shape, rows), "loop CD streams");
++  requireBytes(reference, streamBytes(shape, rows), "loop CD reference");
++  if (omega == 0.0F) return;
++  graph.add("loop_adapter_cd_" + std::to_string(shape.hidden), {std::move(streams), std::move(reference)},
++            HyperLoopCdParams{rows, omega}, {rows, 1, 1}, {kThreads, 1, 1});
++}
++
+ } // namespace splash::ops
+diff --git a/runtime/ops/HyperConnection.hpp b/runtime/ops/HyperConnection.hpp
+index b7e72ef45..61d790ca3 100644
+--- a/runtime/ops/HyperConnection.hpp
++++ b/runtime/ops/HyperConnection.hpp
+@@ -45,6 +45,7 @@ struct HyperLoopEntry final {
+ };
+ 
+ struct HyperConnection final {
++  static constexpr float kMaximumLoopCdOmega = 4.0F;
+   // streams[r] = rows of fp32 [streams][hidden], each a copy of embedding[r].
+   static void addInit(metal::CommandGraph &graph, metal::MetalBuffer embedding, metal::MetalBuffer streams,
+                       HyperShape shape, uint32_t rows);
+@@ -82,6 +83,11 @@ struct HyperConnection final {
+   static void addLoopEntry(metal::CommandGraph &graph, const HyperLoopEntry &entry, HyperShape shape, uint32_t rows);
+   static void addLoopMixer(metal::CommandGraph &graph, metal::MetalBuffer streams, metal::MetalBuffer delta,
+                            metal::MetalBuffer kappa, metal::MetalBuffer gamma, HyperShape shape, uint32_t rows);
++  // 4-stream FP32 LoopCD-Hidden: updates `streams` in place against `reference`
++  // with weight `omega` in [0, kMaximumLoopCdOmega] and per-stream RMS matching;
++  // dispatches nothing when `omega == 0`.
++  static void addLoopCd(metal::CommandGraph &graph, metal::MetalBuffer streams, metal::MetalBuffer reference,
++                        HyperShape shape, uint32_t rows, float omega);
+ };
+ 
+ } // namespace splash::ops
+diff --git a/server/serve_options.py b/server/serve_options.py
+index d03e45073..1fdd5b630 100644
+--- a/server/serve_options.py
++++ b/server/serve_options.py
+@@ -10,6 +10,7 @@
+ import math
+ import os
+ import re
++import struct
+ from collections.abc import Callable
+ from dataclasses import dataclass
+ from decimal import Decimal
+@@ -33,6 +34,7 @@
+ # (Cache::kSparseHistoryFloorTokens), as the engine reads it.
+ DEFAULT_CACHE_HISTORY_SPACING = 8192
+ MIN_CACHE_HISTORY_SPACING = 4096
++MAX_LOOP_CD_OMEGA = 4
+ DEFAULT_MAX_REQUEST_BYTES = 128 * 1024 * 1024
+ DEFAULT_QUEUE_SIZE = 32
+ # The requests the engine decodes at once unless --max-concurrent-requests
+@@ -235,6 +237,20 @@ def parse_loop_adapter(value):
+     return path
+ 
+ 
++def parse_loop_cd_omega(value):
++    try:
++        omega = float(value)
++    except ValueError:
++        omega = math.nan
++    if not math.isfinite(omega) or not 0 <= omega <= MAX_LOOP_CD_OMEGA:
++        raise argparse.ArgumentTypeError(
++            f"requires a number in [0, {MAX_LOOP_CD_OMEGA}]"
++        )
++    if omega != 0.0 and struct.unpack("<f", struct.pack("<f", omega))[0] == 0.0:
++        raise argparse.ArgumentTypeError("is too small for fp32 without becoming 0")
++    return 0.0 if omega == 0 else omega
++
++
+ def parse_chat_template_file(value):
+     if not value.strip():
+         raise argparse.ArgumentTypeError("must name a Jinja chat template file")
+@@ -1049,6 +1065,31 @@ def default(self):
+         ),
+         engine=EngineArgument("--loop-adapter"),
+     ),
++    ServeOption(
++        "--loop-cd-omega",
++        "requests",
++        dict(
++            type=parse_loop_cd_omega,
++            default=None,
++            metavar="OMEGA",
++            help=f"weight of LoopCD-Hidden at the final pass exit in [0, {MAX_LOOP_CD_OMEGA}], "
++            "with --loop-adapter; 0 turns it off (default: manifest "
++            "loop_cd_omega, else 0)",
++        ),
++        engine=EngineArgument("--loop-cd-omega"),
++    ),
++    ServeOption(
++        "--loop-cd-ref",
++        "requests",
++        dict(
++            choices=("first", "prev"),
++            default=None,
++            help="reference pass exit for LoopCD-Hidden, with --loop-adapter: "
++            "first (pass 0) or prev (pass T - 2) (default: manifest "
++            "loop_cd_ref, else first)",
++        ),
++        engine=EngineArgument("--loop-cd-ref"),
++    ),
+     ServeOption(
+         "--verify-rows",
+         "requests",
+@@ -1125,6 +1166,10 @@ def check_serve_arguments(parser, args):
+         parser.error(
+             "--recalibrate-ane needs the Neural Engine --disable-ane turns off"
+         )
++    if args.loop_cd_omega is not None and args.loop_adapter is None:
++        parser.error("--loop-cd-omega needs --loop-adapter")
++    if args.loop_cd_ref is not None and args.loop_adapter is None:
++        parser.error("--loop-cd-ref needs --loop-adapter")
+     if args.reasoning_effort is not None and args.default_reasoning_effort is not None:
+         parser.error(
+             "--default-reasoning-effort (SPLASH_DEFAULT_REASONING_EFFORT) sets "

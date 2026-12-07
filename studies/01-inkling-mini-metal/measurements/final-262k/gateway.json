@@ -1,0 +1,15 @@
+{
+  "chat_tool_image": {
+    "model_ids": [
+      "inkling-local/inkling-mini-uncensored"
+    ],
+    "tool_call": {
+      "name": "lookup",
+      "arguments": "{\"item_id\":417}"
+    },
+    "tool_response": "The shelf code for item 417 is **SABLE-719**.",
+    "vision_response": "Blue"
+  },
+  "responses": "MINT742",
+  "messages": "MINT742"
+}

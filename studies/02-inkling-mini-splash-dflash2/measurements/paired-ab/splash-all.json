@@ -1,0 +1,421 @@
+{
+  "variant": "splash-all",
+  "kind": "splash-all",
+  "before": {
+    "gpu_pct": 37,
+    "rend_pct": 36,
+    "thermal": 1
+  },
+  "trials": [
+    {
+      "wall_s": 7.113,
+      "first_any_s": 0.107,
+      "first_vis_s": 0.107,
+      "prompt_tokens": 43,
+      "cached_tokens": 0,
+      "completion_tokens": 320,
+      "reasoning_chars": 0,
+      "decode_tps": 45.65,
+      "full_tps": 44.99,
+      "text_head": "Here's a self-contained async rate limiter using a token bucket with burst capac",
+      "workload": "novel_code",
+      "trial": 1,
+      "state": {
+        "gpu_pct": 54,
+        "rend_pct": 53,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 8.425,
+      "first_any_s": 0.136,
+      "first_vis_s": 0.136,
+      "prompt_tokens": 37,
+      "cached_tokens": 0,
+      "completion_tokens": 320,
+      "reasoning_chars": 0,
+      "decode_tps": 38.5,
+      "full_tps": 37.98,
+      "text_head": "Here's a self-contained B-tree implementation with insertion and lookup:\n\n```pyt",
+      "workload": "novel_code",
+      "trial": 2,
+      "state": {
+        "gpu_pct": 88,
+        "rend_pct": 82,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 7.548,
+      "first_any_s": 0.163,
+      "first_vis_s": 0.163,
+      "prompt_tokens": 37,
+      "cached_tokens": 0,
+      "completion_tokens": 320,
+      "reasoning_chars": 0,
+      "decode_tps": 43.12,
+      "full_tps": 42.4,
+      "text_head": "Here's a self-contained Python implementation of an incremental JSON parser usin",
+      "workload": "novel_code",
+      "trial": 3,
+      "state": {
+        "gpu_pct": 85,
+        "rend_pct": 82,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 4.398,
+      "first_any_s": 0.329,
+      "first_vis_s": 2.546,
+      "prompt_tokens": 50,
+      "cached_tokens": 0,
+      "completion_tokens": 184,
+      "reasoning_chars": 329,
+      "decode_tps": 44.25,
+      "full_tps": 41.84,
+      "text_head": "Total distance = \\(180+180=360\\) km.\n\nTime outbound = \\(180/60=3\\) h; time retur",
+      "workload": "reasoning_low",
+      "trial": 1,
+      "state": {
+        "gpu_pct": 88,
+        "rend_pct": 83,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 9.884,
+      "first_any_s": 0.178,
+      "first_vis_s": 7.936,
+      "prompt_tokens": 46,
+      "cached_tokens": 0,
+      "completion_tokens": 384,
+      "reasoning_chars": 1092,
+      "decode_tps": 39.32,
+      "full_tps": 38.85,
+      "text_head": "A strictly increasing 4-digit number has digits \\(d_1<d_2<d_3<d_4\\). Since it is",
+      "workload": "reasoning_low",
+      "trial": 2,
+      "state": {
+        "gpu_pct": 97,
+        "rend_pct": 93,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 10.144,
+      "first_any_s": 0.224,
+      "first_vis_s": 6.7,
+      "prompt_tokens": 51,
+      "cached_tokens": 0,
+      "completion_tokens": 384,
+      "reasoning_chars": 643,
+      "decode_tps": 38.78,
+      "full_tps": 37.85,
+      "text_head": "**Minimum: 2 weighings.**\n\nLabel the coins \\(1\\)\u2013\\(8\\).\n\n1. Weigh \\(1,2,3\\) agai",
+      "workload": "reasoning_low",
+      "trial": 3,
+      "state": {
+        "gpu_pct": 95,
+        "rend_pct": 87,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 10.366,
+      "first_any_s": 5.761,
+      "first_vis_s": 5.761,
+      "prompt_tokens": 1629,
+      "cached_tokens": 0,
+      "completion_tokens": 263,
+      "reasoning_chars": 0,
+      "decode_tps": 56.95,
+      "full_tps": 25.37,
+      "text_head": "[[\"part-1-015\", 66], [\"part-1-016\", 83], [\"part-1-017\", 100], [\"part-1-018\", 16]",
+      "workload": "extract_fresh",
+      "trial": 1,
+      "state": {
+        "gpu_pct": 97,
+        "rend_pct": 92,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 4.188,
+      "first_any_s": 0.121,
+      "first_vis_s": 0.121,
+      "prompt_tokens": 1629,
+      "cached_tokens": 1600,
+      "completion_tokens": 263,
+      "reasoning_chars": 0,
+      "decode_tps": 65.42,
+      "full_tps": 62.8,
+      "text_head": "[[\"part-1-045\", 71], [\"part-1-046\", 88], [\"part-1-047\", 4], [\"part-1-048\", 21], ",
+      "workload": "extract_reused",
+      "trial": 1,
+      "state": {
+        "gpu_pct": 79,
+        "rend_pct": 77,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 9.753,
+      "first_any_s": 5.194,
+      "first_vis_s": 5.194,
+      "prompt_tokens": 1629,
+      "cached_tokens": 0,
+      "completion_tokens": 263,
+      "reasoning_chars": 0,
+      "decode_tps": 57.32,
+      "full_tps": 26.96,
+      "text_head": "[[\"part-2-015\", 66], [\"part-2-016\", 83], [\"part-2-017\", 100], [\"part-2-018\", 16]",
+      "workload": "extract_fresh",
+      "trial": 2,
+      "state": {
+        "gpu_pct": 85,
+        "rend_pct": 72,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 4.709,
+      "first_any_s": 0.16,
+      "first_vis_s": 0.16,
+      "prompt_tokens": 1629,
+      "cached_tokens": 1600,
+      "completion_tokens": 263,
+      "reasoning_chars": 0,
+      "decode_tps": 57.61,
+      "full_tps": 55.85,
+      "text_head": "[[\"part-2-045\", 71], [\"part-2-046\", 88], [\"part-2-047\", 4], [\"part-2-048\", 21], ",
+      "workload": "extract_reused",
+      "trial": 2,
+      "state": {
+        "gpu_pct": 77,
+        "rend_pct": 76,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 11.308,
+      "first_any_s": 6.474,
+      "first_vis_s": 6.474,
+      "prompt_tokens": 1629,
+      "cached_tokens": 0,
+      "completion_tokens": 263,
+      "reasoning_chars": 0,
+      "decode_tps": 54.22,
+      "full_tps": 23.26,
+      "text_head": "[[\"part-3-015\", 66], [\"part-3-016\", 83], [\"part-3-017\", 100], [\"part-3-018\", 16]",
+      "workload": "extract_fresh",
+      "trial": 3,
+      "state": {
+        "gpu_pct": 98,
+        "rend_pct": 95,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 4.458,
+      "first_any_s": 0.165,
+      "first_vis_s": 0.165,
+      "prompt_tokens": 1629,
+      "cached_tokens": 1600,
+      "completion_tokens": 263,
+      "reasoning_chars": 0,
+      "decode_tps": 61.07,
+      "full_tps": 59.0,
+      "text_head": "[[\"part-3-045\", 71], [\"part-3-046\", 88], [\"part-3-047\", 4], [\"part-3-048\", 21], ",
+      "workload": "extract_reused",
+      "trial": 3,
+      "state": {
+        "gpu_pct": 70,
+        "rend_pct": 68,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 38.292,
+      "first_any_s": 38.087,
+      "first_vis_s": 38.087,
+      "prompt_tokens": 10129,
+      "cached_tokens": 0,
+      "completion_tokens": 3,
+      "reasoning_chars": 0,
+      "decode_tps": 9.75,
+      "full_tps": 0.08,
+      "text_head": "691",
+      "workload": "long8k_cold",
+      "trial": 1,
+      "ok": true,
+      "state": {
+        "gpu_pct": 98,
+        "rend_pct": 94,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 0.267,
+      "first_any_s": 0.174,
+      "first_vis_s": 0.174,
+      "prompt_tokens": 10129,
+      "cached_tokens": 10112,
+      "completion_tokens": 3,
+      "reasoning_chars": 0,
+      "decode_tps": 21.62,
+      "full_tps": 11.24,
+      "text_head": "773",
+      "workload": "long8k_cached",
+      "trial": 1,
+      "ok": true,
+      "state": {
+        "gpu_pct": 74,
+        "rend_pct": 74,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 35.331,
+      "first_any_s": 35.205,
+      "first_vis_s": 35.205,
+      "prompt_tokens": 10129,
+      "cached_tokens": 0,
+      "completion_tokens": 3,
+      "reasoning_chars": 0,
+      "decode_tps": 15.88,
+      "full_tps": 0.08,
+      "text_head": "704",
+      "workload": "long8k_cold",
+      "trial": 2,
+      "ok": true,
+      "state": {
+        "gpu_pct": 87,
+        "rend_pct": 86,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 0.166,
+      "first_any_s": 0.108,
+      "first_vis_s": 0.108,
+      "prompt_tokens": 10129,
+      "cached_tokens": 10112,
+      "completion_tokens": 3,
+      "reasoning_chars": 0,
+      "decode_tps": 34.27,
+      "full_tps": 18.07,
+      "text_head": "786",
+      "workload": "long8k_cached",
+      "trial": 2,
+      "ok": true,
+      "state": {
+        "gpu_pct": 79,
+        "rend_pct": 79,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 25.712,
+      "first_any_s": 25.585,
+      "first_vis_s": 25.585,
+      "prompt_tokens": 10129,
+      "cached_tokens": 0,
+      "completion_tokens": 3,
+      "reasoning_chars": 0,
+      "decode_tps": 15.78,
+      "full_tps": 0.12,
+      "text_head": "717",
+      "workload": "long8k_cold",
+      "trial": 3,
+      "ok": true,
+      "state": {
+        "gpu_pct": 91,
+        "rend_pct": 85,
+        "thermal": 1
+      }
+    },
+    {
+      "wall_s": 0.196,
+      "first_any_s": 0.13,
+      "first_vis_s": 0.13,
+      "prompt_tokens": 10129,
+      "cached_tokens": 10112,
+      "completion_tokens": 3,
+      "reasoning_chars": 0,
+      "decode_tps": 30.34,
+      "full_tps": 15.3,
+      "text_head": "799",
+      "workload": "long8k_cached",
+      "trial": 3,
+      "ok": true,
+      "state": {
+        "gpu_pct": 92,
+        "rend_pct": 92,
+        "thermal": 1
+      }
+    }
+  ],
+  "ready_s": 16.18,
+  "after": {
+    "gpu_pct": 93,
+    "rend_pct": 72,
+    "thermal": 1
+  },
+  "summary": {
+    "novel_code": {
+      "n": 3,
+      "dec_med": 43.12,
+      "dec_min": 38.5,
+      "wall_med": 7.55,
+      "wall_max": 8.43,
+      "fv_med": 0.14,
+      "gpu_med": 85
+    },
+    "reasoning_low": {
+      "n": 3,
+      "dec_med": 39.32,
+      "dec_min": 38.78,
+      "wall_med": 9.88,
+      "wall_max": 10.14,
+      "fv_med": 6.7,
+      "gpu_med": 95
+    },
+    "extract_fresh": {
+      "n": 3,
+      "dec_med": 56.95,
+      "dec_min": 54.22,
+      "wall_med": 10.37,
+      "wall_max": 11.31,
+      "fv_med": 5.76,
+      "gpu_med": 97
+    },
+    "extract_reused": {
+      "n": 3,
+      "dec_med": 61.07,
+      "dec_min": 57.61,
+      "wall_med": 4.46,
+      "wall_max": 4.71,
+      "fv_med": 0.16,
+      "gpu_med": 77
+    },
+    "long8k_cold": {
+      "n": 3,
+      "dec_med": 15.78,
+      "dec_min": 9.75,
+      "wall_med": 35.33,
+      "wall_max": 38.29,
+      "fv_med": 35.2,
+      "gpu_med": 91
+    },
+    "long8k_cached": {
+      "n": 3,
+      "dec_med": 30.34,
+      "dec_min": 21.62,
+      "wall_med": 0.2,
+      "wall_max": 0.27,
+      "fv_med": 0.13,
+      "gpu_med": 79
+    }
+  }
+}

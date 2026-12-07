@@ -1,0 +1,711 @@
+{
+  "variant": "llama-baseline-short",
+  "backend": "llama",
+  "argv": [
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/dspark-metal/bin/llama-server",
+    "-m",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+    "--mmproj",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/mmproj-Inkling-2-Mini-Uncensored-F16.gguf",
+    "--alias",
+    "inkling-mini-uncensored",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "50608",
+    "--api-key-file",
+    "~/Models/real-agent-lab/research/inkling-mini-accel/measurements/head-to-head/.llama-baseline-short.key",
+    "-c",
+    "262144",
+    "-np",
+    "1",
+    "-ngl",
+    "99",
+    "-fa",
+    "on",
+    "--jinja",
+    "--chat-template-file",
+    "~/Models/real-agent-lab/research/inkling-mini-metal/inkling-chat.jinja",
+    "-md",
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/draft/dspark-Inkling-2-Mini-Q8_0.gguf",
+    "--spec-type",
+    "ngram-simple,draft-dspark",
+    "--spec-draft-n-max",
+    "3",
+    "-ngld",
+    "99",
+    "-b",
+    "512",
+    "-ub",
+    "128",
+    "--cache-ram",
+    "512",
+    "--reasoning",
+    "auto"
+  ],
+  "verify_rows": null,
+  "max_context": 262144,
+  "assembly": null,
+  "hardware": "Apple M4 Max",
+  "power": "Now drawing from 'AC Power'",
+  "host_before": {
+    "utc": "2026-11-25T19:17:45Z",
+    "gpu_device_util_pct": 23,
+    "gpu_renderer_util_pct": 23,
+    "thermal_state_raw": 0
+  },
+  "trials": [
+    {
+      "text": "[[\"part-0-015\", 66], [\"part-0-016\", 83], [\"part-0-017\", 100], [\"part-0-018\", 16], [\"part-0-019\", 33], [\"part-0-020\", 50], [\"part-0-021\", 67], [\"part-0-022\", 84], [\"part-0-023\", 0], [\"part-0-024\", 17], [\"part-0-025\", 34], [\"part-0-026\", 51], [\"part-0-027\", 68], [\"part-0-028\", 85], [\"part-0-029\", 1], [\"part-0-030\", 18], [\"part-0-031\", 35], [\"part-0-032\", 52], [\"part-0-033\", 69], [\"part-0-034\", 86]]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 6.9473173750157,
+      "first_any_s": 5.259408834011992,
+      "first_visible_s": 5.259408834011992,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1629,
+        "prompt_ms": 5251.531,
+        "prompt_per_token_ms": 3.2237759361571516,
+        "prompt_per_second": 310.19525544074673,
+        "predicted_n": 263,
+        "predicted_ms": 1688.381,
+        "predicted_per_token_ms": 6.444202290076336,
+        "predicted_per_second": 155.17824472083018,
+        "draft_n": 303,
+        "draft_n_accepted": 250
+      },
+      "approx_decode_tps": 155.81412950467575,
+      "full_request_output_tps": 37.85633875685802,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 1,
+      "cache": "fresh-prefix",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-0-045\", 71], [\"part-0-046\", 88], [\"part-0-047\", 4], [\"part-0-048\", 21], [\"part-0-049\", 38], [\"part-0-050\", 55], [\"part-0-051\", 72], [\"part-0-052\", 89], [\"part-0-053\", 5], [\"part-0-054\", 22], [\"part-0-055\", 39], [\"part-0-056\", 56], [\"part-0-057\", 73], [\"part-0-058\", 90], [\"part-0-059\", 6], [\"part-0-060\", 23], [\"part-0-061\", 40], [\"part-0-062\", 57], [\"part-0-063\", 74], [\"part-0-064\", 91]]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 2.161883041000692,
+      "first_any_s": 0.4498805409821216,
+      "first_visible_s": 0.4498805409821216,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 1497
+        }
+      },
+      "timings": {
+        "cache_n": 1497,
+        "prompt_n": 132,
+        "prompt_ms": 444.849,
+        "prompt_per_token_ms": 3.3700681818181817,
+        "prompt_per_second": 296.7299016070622,
+        "predicted_n": 263,
+        "predicted_ms": 1711.927,
+        "predicted_per_token_ms": 6.534072519083969,
+        "predicted_per_second": 153.04390899845615,
+        "draft_n": 303,
+        "draft_n_accepted": 250
+      },
+      "approx_decode_tps": 153.6212709953094,
+      "full_request_output_tps": 121.65320464249656,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 1,
+      "cache": "reused",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-1-015\", 66], [\"part-1-016\", 83], [\"part-1-017\", 100], [\"part-1-018\", 16], [\"part-1-019\", 33], [\"part-1-020\", 50], [\"part-1-021\", 67], [\"part-1-022\", 84], [\"part-1-023\", 0], [\"part-1-024\", 17], [\"part-1-025\", 34], [\"part-1-026\", 51], [\"part-1-027\", 68], [\"part-1-028\", 85], [\"part-1-029\", 1], [\"part-1-030\", 18], [\"part-1-031\", 35], [\"part-1-032\", 52], [\"part-1-033\", 69], [\"part-1-034\", 86]]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 6.669053582998458,
+      "first_any_s": 4.834634416009067,
+      "first_visible_s": 4.834634416009067,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 24
+        }
+      },
+      "timings": {
+        "cache_n": 24,
+        "prompt_n": 1605,
+        "prompt_ms": 4831.107,
+        "prompt_per_token_ms": 3.0100355140186914,
+        "prompt_per_second": 332.2219938411631,
+        "predicted_n": 263,
+        "predicted_ms": 1834.331,
+        "predicted_per_token_ms": 7.001263358778625,
+        "predicted_per_second": 142.83136467736742,
+        "draft_n": 303,
+        "draft_n_accepted": 250
+      },
+      "approx_decode_tps": 143.36963150664732,
+      "full_request_output_tps": 39.4358804779243,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 2,
+      "cache": "fresh-prefix",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-1-045\", 71], [\"part-1-046\", 88], [\"part-1-047\", 4], [\"part-1-048\", 21], [\"part-1-049\", 38], [\"part-1-050\", 55], [\"part-1-051\", 72], [\"part-1-052\", 89], [\"part-1-053\", 5], [\"part-1-054\", 22], [\"part-1-055\", 39], [\"part-1-056\", 56], [\"part-1-057\", 73], [\"part-1-058\", 90], [\"part-1-059\", 6], [\"part-1-060\", 23], [\"part-1-061\", 40], [\"part-1-062\", 57], [\"part-1-063\", 74], [\"part-1-064\", 91]]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 2.5080136669857893,
+      "first_any_s": 0.49799745800555684,
+      "first_visible_s": 0.49799745800555684,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 1497
+        }
+      },
+      "timings": {
+        "cache_n": 1497,
+        "prompt_n": 132,
+        "prompt_ms": 495.266,
+        "prompt_per_token_ms": 3.7520151515151516,
+        "prompt_per_second": 266.5234439674841,
+        "predicted_n": 263,
+        "predicted_ms": 2009.925,
+        "predicted_per_token_ms": 7.671469465648855,
+        "predicted_per_second": 130.35312262895383,
+        "draft_n": 303,
+        "draft_n_accepted": 250
+      },
+      "approx_decode_tps": 130.8447159903408,
+      "full_request_output_tps": 104.86386237124528,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 2,
+      "cache": "reused",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-2-015\", 66], [\"part-2-016\", 83], [\"part-2-017\", 100], [\"part-2-018\", 16], [\"part-2-019\", 33], [\"part-2-020\", 50], [\"part-2-021\", 67], [\"part-2-022\", 84], [\"part-2-023\", 0], [\"part-2-024\", 17], [\"part-2-025\", 34], [\"part-2-026\", 51], [\"part-2-027\", 68], [\"part-2-028\", 85], [\"part-2-029\", 1], [\"part-2-030\", 18], [\"part-2-031\", 35], [\"part-2-032\", 52], [\"part-2-033\", 69], [\"part-2-034\", 86]]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 6.6431147909897845,
+      "first_any_s": 5.162052291008877,
+      "first_visible_s": 5.162052291008877,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 24
+        }
+      },
+      "timings": {
+        "cache_n": 24,
+        "prompt_n": 1605,
+        "prompt_ms": 5158.908,
+        "prompt_per_token_ms": 3.214272897196262,
+        "prompt_per_second": 311.1123516837284,
+        "predicted_n": 263,
+        "predicted_ms": 1480.94,
+        "predicted_per_token_ms": 5.6524427480916035,
+        "predicted_per_second": 176.91466230907395,
+        "draft_n": 255,
+        "draft_n_accepted": 252
+      },
+      "approx_decode_tps": 177.5752204943345,
+      "full_request_output_tps": 39.58986232733976,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 3,
+      "cache": "fresh-prefix",
+      "correct": true
+    },
+    {
+      "text": "[[\"part-2-045\", 71], [\"part-2-046\", 88], [\"part-2-047\", 4], [\"part-2-048\", 21], [\"part-2-049\", 38], [\"part-2-050\", 55], [\"part-2-051\", 72], [\"part-2-052\", 89], [\"part-2-053\", 5], [\"part-2-054\", 22], [\"part-2-055\", 39], [\"part-2-056\", 56], [\"part-2-057\", 73], [\"part-2-058\", 90], [\"part-2-059\", 6], [\"part-2-060\", 23], [\"part-2-061\", 40], [\"part-2-062\", 57], [\"part-2-063\", 74], [\"part-2-064\", 91]]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 2.2842492919880897,
+      "first_any_s": 0.4815158339915797,
+      "first_visible_s": 0.4815158339915797,
+      "usage": {
+        "completion_tokens": 263,
+        "prompt_tokens": 1629,
+        "total_tokens": 1892,
+        "prompt_tokens_details": {
+          "cached_tokens": 1497
+        }
+      },
+      "timings": {
+        "cache_n": 1497,
+        "prompt_n": 132,
+        "prompt_ms": 478.302,
+        "prompt_per_token_ms": 3.6235,
+        "prompt_per_second": 275.9762660411204,
+        "predicted_n": 263,
+        "predicted_ms": 1802.666,
+        "predicted_per_token_ms": 6.880404580152671,
+        "predicted_per_second": 145.34029043649795,
+        "draft_n": 255,
+        "draft_n_accepted": 251
+      },
+      "approx_decode_tps": 145.889565001078,
+      "full_request_output_tps": 115.13629485295745,
+      "finish": "stop",
+      "workload": "extraction",
+      "trial": 3,
+      "cache": "reused",
+      "correct": true
+    },
+    {
+      "text": "[961, 1024, 1089, 1156, 1225, 1296, 1369, 1444, 1521, 1600, 1681, 1764, 1849, 1936, 2025, 2116, 2209, 2304, 2401, 2500]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 2.0035980829852633,
+      "first_any_s": 0.35544266598299146,
+      "first_visible_s": 0.35544266598299146,
+      "usage": {
+        "completion_tokens": 81,
+        "prompt_tokens": 38,
+        "total_tokens": 119,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 38,
+        "prompt_ms": 354.105,
+        "prompt_per_token_ms": 9.318552631578948,
+        "prompt_per_second": 107.31280269976418,
+        "predicted_n": 81,
+        "predicted_ms": 1648.0,
+        "predicted_per_token_ms": 20.6,
+        "predicted_per_second": 48.543689320388346,
+        "draft_n": 81,
+        "draft_n_accepted": 53
+      },
+      "approx_decode_tps": 49.145850666999536,
+      "full_request_output_tps": 40.42726966443986,
+      "finish": "stop",
+      "workload": "arithmetic",
+      "trial": 1,
+      "cache": "uncached",
+      "correct": true
+    },
+    {
+      "text": "[1024, 1089, 1156, 1225, 1296, 1369, 1444, 1521, 1600, 1681, 1764, 1849, 1936, 2025, 2116, 2209, 2304, 2401, 2500, 2601, 2704, 2809, 2916, 3025, 3136, 3249]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 2.6364370419760235,
+      "first_any_s": 0.3801765840034932,
+      "first_visible_s": 0.3801765840034932,
+      "usage": {
+        "completion_tokens": 106,
+        "prompt_tokens": 38,
+        "total_tokens": 144,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 38,
+        "prompt_ms": 376.89,
+        "prompt_per_token_ms": 9.918157894736842,
+        "prompt_per_second": 100.82517445408475,
+        "predicted_n": 106,
+        "predicted_ms": 2256.172,
+        "predicted_per_token_ms": 21.48735238095238,
+        "predicted_per_second": 46.539005004937565,
+        "draft_n": 105,
+        "draft_n_accepted": 70
+      },
+      "approx_decode_tps": 46.980391658882915,
+      "full_request_output_tps": 40.20577708184241,
+      "finish": "stop",
+      "workload": "arithmetic",
+      "trial": 2,
+      "cache": "uncached",
+      "correct": false
+    },
+    {
+      "text": "[1089, 1156, 1225, 1296, 1369, 1444, 1521, 1600, 1681, 1764, 1849, 1936, 2025, 2116, 2209, 2304, 2401, 2500, 2601, 2704, 2809, 2916, 3025, 3136, 3249, 3364]",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 2.9179472909891047,
+      "first_any_s": 0.38790716597577557,
+      "first_visible_s": 0.38790716597577557,
+      "usage": {
+        "completion_tokens": 106,
+        "prompt_tokens": 38,
+        "total_tokens": 144,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 38,
+        "prompt_ms": 382.382,
+        "prompt_per_token_ms": 10.062684210526315,
+        "prompt_per_second": 99.37706272784807,
+        "predicted_n": 106,
+        "predicted_ms": 2529.976,
+        "predicted_per_token_ms": 24.095009523809527,
+        "predicted_per_second": 41.50236998295636,
+        "draft_n": 117,
+        "draft_n_accepted": 66
+      },
+      "approx_decode_tps": 41.89656873502809,
+      "full_request_output_tps": 36.32690704432461,
+      "finish": "stop",
+      "workload": "arithmetic",
+      "trial": 3,
+      "cache": "uncached",
+      "correct": false
+    },
+    {
+      "text": "Metal tiled memory and unified memory interact with Mixture-of-Experts (MoE) routing on Apple Silicon by shaping how expert weights and activations are stored, moved, and consumed across the GPU and CPU.\n\nApple Silicon uses a unified memory architecture: the CPU and GPU share the same physical DRAM. This removes the need for explicit host-to-device copies in many cases, but it does not make memory access free. Data still has to be read from memory, and the GPU\u2019s tiled rendering/compute pipeline benefits from locality and efficient memory layout.\n\nMetal tiled memory is a GPU-side optimization. In tiled architectures, the GPU processes work in tiles, keeping intermediate values in fast on-chip memory before writing final results back to memory. For compute workloads, this means that operations with good locality\u2014such as small blocks of matrix multiplication, attention, or expert-specific feed-forward layers\u2014can run efficiently if data is arranged to match the GPU\u2019s execution model.\n\nIn a Mixture-of-Experts model, each token is routed to a small subset of experts. Routing is typically done by a gating network that produces scores for each expert, followed by a top-k selection. On Apple Silicon, this creates two kinds of memory behavior:\n\n1. Shared routing state: the gating logits, top-k indices, and token assignments are small but frequently accessed. Because memory is unified, the CPU and GPU can share this state without explicit copies, but poor layout or excessive synchronization can still hurt performance.\n\n2. Expert-specific weights: each expert has its own weight matrices. Only a subset of experts is active for a given batch, so the effective working set is sparse. This is where unified memory helps: the full model can reside in shared memory, and only the selected expert weights need to be read for the current tokens",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 17.02778670800035,
+      "first_any_s": 0.2787461669940967,
+      "first_visible_s": 0.2787461669940967,
+      "usage": {
+        "completion_tokens": 400,
+        "prompt_tokens": 48,
+        "total_tokens": 448,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      },
+      "timings": {
+        "cache_n": 10,
+        "prompt_n": 38,
+        "prompt_ms": 274.134,
+        "prompt_per_token_ms": 7.214052631578948,
+        "prompt_per_second": 138.61833993594374,
+        "predicted_n": 400,
+        "predicted_ms": 16748.565,
+        "predicted_per_token_ms": 41.976353383458644,
+        "predicted_per_second": 23.82293647246794,
+        "draft_n": 636,
+        "draft_n_accepted": 193
+      },
+      "approx_decode_tps": 23.881965000961703,
+      "full_request_output_tps": 23.49101541259403,
+      "finish": "length",
+      "workload": "novel_gen",
+      "trial": 1,
+      "cache": "uncached",
+      "correct": true
+    },
+    {
+      "text": "Here's a clean, single-threaded-style lock-free ring buffer simulator in Python (using atomic-ish semantics via a simple index model; true lock-free behavior in Python is limited by the GIL, so this simulates the algorithm rather than guaranteeing hardware-level lock-freedom):\n\n```python\n\"\"\"Lock-free ring buffer simulator.\n\nSimulates a single-producer/single-consumer (SPSC) ring buffer using\nmonotonic head/tail indices. In a real lock-free implementation, head\nand tail would be atomic variables; here they are plain attributes for\nclarity. Edge cases: full/empty detection, wraparound, and overwrite\npolicy.\n\"\"\"\n\nfrom collections import deque\n\n\nclass RingBuffer:\n    \"\"\"Fixed-capacity SPSC ring buffer.\n\n    Attributes:\n        capacity: Maximum number of items stored.\n        _buffer: Internal storage (list used as a circular array).\n        head: Index of the oldest item (consumer side).\n        tail: Index where the next item will be written (producer side).\n        size: Number of items currently stored.\n    \"\"\"\n\n    def __init__(self, capacity):\n        if capacity <= 0:\n            raise ValueError(\"capacity must be positive\")\n        self.capacity = capacity\n        self._buffer = [None] * capacity\n        self.head = 0\n        self.tail = 0\n        self.size = 0\n\n    def is_empty(self):\n        return self.size == 0\n\n    def is_full(self):\n        return self.size == self.capacity\n\n    def push(self, item):\n        \"\"\"Add an item. Returns False if",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 15.69989504199475,
+      "first_any_s": 0.33803345801425166,
+      "first_visible_s": 0.33803345801425166,
+      "usage": {
+        "completion_tokens": 400,
+        "prompt_tokens": 43,
+        "total_tokens": 443,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      },
+      "timings": {
+        "cache_n": 10,
+        "prompt_n": 33,
+        "prompt_ms": 313.543,
+        "prompt_per_token_ms": 9.501303030303031,
+        "prompt_per_second": 105.24872186590038,
+        "predicted_n": 400,
+        "predicted_ms": 15361.733,
+        "predicted_per_token_ms": 38.50058395989975,
+        "predicted_per_second": 25.97363201144038,
+        "draft_n": 479,
+        "draft_n_accepted": 238
+      },
+      "approx_decode_tps": 26.03851088055135,
+      "full_request_output_tps": 25.47787733166769,
+      "finish": "length",
+      "workload": "novel_gen",
+      "trial": 2,
+      "cache": "uncached",
+      "correct": true
+    },
+    {
+      "text": "Prefix KV caching reuses key/value tensors for shared prompt prefixes across turns. In multi-turn agentic loops, three subtle failure modes arise:\n\n1. **Stale-prefix reuse after silent edits.** If the system prompt or tool definitions are mutated in place (e.g., a policy string is rewritten) but the cache key is only the raw text length or a coarse hash, the engine may serve KV tensors computed for the old prefix. The model then conditions on stale attention state, producing answers that ignore the updated instructions.\n\n2. **Cross-session contamination.** Agents often share a prefix (e.g., a common system prompt) across many concurrent sessions. If the cache is keyed only on the prefix text, one session\u2019s KV blocks can be served to another session whose later turns diverge. Because KV tensors encode the full prefix context, the second session inherits attention patterns from the first, subtly biasing its outputs.\n\n3. **Non-deterministic block boundaries.** Tokenizers and chunkers may split the prefix differently across runs (e.g., due to whitespace normalization or dynamic tool-call formatting). A cache that assumes fixed block boundaries will miss or misalign blocks, causing either redundant recomputation or, worse, partial reuse of a block whose tokens no longer match the current prefix exactly.\n\nContent-addressed block hashing avoids these by making the cache key a cryptographic hash of the exact token sequence (and any relevant metadata) for each block. A stale edit changes the hash, so the old KV is never served. Cross-session contamination is prevented because the hash binds the block to its precise content, not to a session or a loose prefix label. Non-deterministic boundaries are handled because each block is hashed independently; if the chunking changes, the hashes change, forcing recomputation rather than silent misalignment. The",
+      "reasoning": "",
+      "reasoning_chars": 0,
+      "wall_s": 23.38878795801429,
+      "first_any_s": 0.3107444579945877,
+      "first_visible_s": 0.3107444579945877,
+      "usage": {
+        "completion_tokens": 400,
+        "prompt_tokens": 47,
+        "total_tokens": 447,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      },
+      "timings": {
+        "cache_n": 10,
+        "prompt_n": 37,
+        "prompt_ms": 282.937,
+        "prompt_per_token_ms": 7.646945945945946,
+        "prompt_per_second": 130.77116107119252,
+        "predicted_n": 400,
+        "predicted_ms": 23077.755,
+        "predicted_per_token_ms": 57.838984962406016,
+        "predicted_per_second": 17.289376717969315,
+        "draft_n": 619,
+        "draft_n_accepted": 192
+      },
+      "approx_decode_tps": 17.332491811953577,
+      "full_request_output_tps": 17.102211568981193,
+      "finish": "length",
+      "workload": "novel_gen",
+      "trial": 3,
+      "cache": "uncached",
+      "correct": true
+    }
+  ],
+  "checks": {
+    "tool": {
+      "call_ok": true,
+      "roundtrip_ok": true,
+      "call": {
+        "type": "function",
+        "function": {
+          "name": "lookup",
+          "arguments": "{\"item_id\":417}"
+        },
+        "id": "25PQPeEsBQH8fhEvY7DKskFiLuAKzG33"
+      },
+      "reply": {
+        "role": "assistant",
+        "content": "The shelf code for item 417 is **SABLE-719**.",
+        "reasoning_content": "The lookup tool returned \"Shelf code: SABLE-719.\" for item 417. I should report this to the user."
+      }
+    },
+    "vision_png": {
+      "ok": true,
+      "content": "Blue",
+      "reasoning_chars": 0
+    },
+    "vision_jpeg": {
+      "ok": true,
+      "content": "Red",
+      "reasoning_chars": 0
+    },
+    "reasoning_none": {
+      "ok": true,
+      "content": "391",
+      "reasoning_chars": 0,
+      "usage": {
+        "completion_tokens": 3,
+        "prompt_tokens": 29,
+        "total_tokens": 32,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      }
+    },
+    "reasoning_low": {
+      "ok": true,
+      "content": "391",
+      "reasoning_chars": 123,
+      "usage": {
+        "completion_tokens": 50,
+        "prompt_tokens": 29,
+        "total_tokens": 79,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    },
+    "reasoning_high": {
+      "ok": true,
+      "content": "391",
+      "reasoning_chars": 127,
+      "usage": {
+        "completion_tokens": 50,
+        "prompt_tokens": 29,
+        "total_tokens": 79,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    },
+    "sql": [
+      {
+        "threshold": 2,
+        "correct": true,
+        "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 2\nORDER BY total_amount DESC;",
+        "reasoning_chars": 0,
+        "wall_s": 1.97
+      },
+      {
+        "threshold": 10,
+        "correct": true,
+        "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 10\nORDER BY total_amount DESC;",
+        "reasoning_chars": 0,
+        "wall_s": 2.42
+      },
+      {
+        "threshold": 24,
+        "correct": true,
+        "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 24\nORDER BY total_amount DESC;",
+        "reasoning_chars": 0,
+        "wall_s": 2.06
+      }
+    ]
+  },
+  "load_s": 10.05,
+  "models": {
+    "models": [
+      {
+        "name": "inkling-mini-uncensored",
+        "model": "inkling-mini-uncensored",
+        "modified_at": "",
+        "size": "",
+        "digest": "",
+        "type": "model",
+        "description": "",
+        "tags": [
+          ""
+        ],
+        "capabilities": [
+          "completion",
+          "multimodal"
+        ],
+        "parameters": "",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "",
+          "families": [
+            ""
+          ],
+          "parameter_size": "",
+          "quantization_level": ""
+        }
+      }
+    ],
+    "object": "list",
+    "data": [
+      {
+        "id": "inkling-mini-uncensored",
+        "aliases": [
+          "inkling-mini-uncensored"
+        ],
+        "tags": [],
+        "object": "model",
+        "architecture": {
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output_modalities": [
+            "text"
+          ]
+        },
+        "created": 1795634275,
+        "owned_by": "llamacpp",
+        "meta": {
+          "vocab_type": 2,
+          "n_vocab": 200058,
+          "n_ctx": 262144,
+          "n_ctx_train": 1048576,
+          "n_embd": 2304,
+          "n_params": 26070385152,
+          "size": 16513582080,
+          "ftype": "Q4_K - Medium"
+        }
+      }
+    ]
+  },
+  "host_after": {
+    "utc": "2026-11-25T19:19:47Z",
+    "gpu_device_util_pct": 88,
+    "gpu_renderer_util_pct": 72,
+    "thermal_state_raw": 1
+  },
+  "summary": {
+    "extraction:fresh-prefix": {
+      "n": 3,
+      "prompt_tokens_median": 1629,
+      "completion_tokens_median": 263,
+      "decode_tps_median": 155.18,
+      "decode_tps_worst": 142.83,
+      "full_tps_median": 39.44,
+      "full_tps_worst": 37.86,
+      "wall_s_median": 6.67,
+      "wall_s_worst": 6.95,
+      "first_vis_s_median": 5.16,
+      "first_vis_s_worst": 5.26,
+      "correct": "3/3"
+    },
+    "extraction:reused": {
+      "n": 3,
+      "prompt_tokens_median": 1629,
+      "completion_tokens_median": 263,
+      "decode_tps_median": 145.34,
+      "decode_tps_worst": 130.35,
+      "full_tps_median": 115.14,
+      "full_tps_worst": 104.86,
+      "wall_s_median": 2.28,
+      "wall_s_worst": 2.51,
+      "first_vis_s_median": 0.48,
+      "first_vis_s_worst": 0.5,
+      "correct": "3/3"
+    },
+    "arithmetic:uncached": {
+      "n": 3,
+      "prompt_tokens_median": 38,
+      "completion_tokens_median": 106,
+      "decode_tps_median": 46.54,
+      "decode_tps_worst": 41.5,
+      "full_tps_median": 40.21,
+      "full_tps_worst": 36.33,
+      "wall_s_median": 2.64,
+      "wall_s_worst": 2.92,
+      "first_vis_s_median": 0.38,
+      "first_vis_s_worst": 0.39,
+      "correct": "1/3"
+    },
+    "novel_gen:uncached": {
+      "n": 3,
+      "prompt_tokens_median": 47,
+      "completion_tokens_median": 400,
+      "decode_tps_median": 23.82,
+      "decode_tps_worst": 17.29,
+      "full_tps_median": 23.49,
+      "full_tps_worst": 17.1,
+      "wall_s_median": 17.03,
+      "wall_s_worst": 23.39,
+      "first_vis_s_median": 0.31,
+      "first_vis_s_worst": 0.34,
+      "correct": "3/3"
+    }
+  }
+}

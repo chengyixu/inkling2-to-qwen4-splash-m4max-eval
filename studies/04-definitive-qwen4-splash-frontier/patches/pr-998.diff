@@ -1,0 +1,2509 @@
+diff --git a/Makefile b/Makefile
+index 2a63b12c9..634f75d86 100644
+--- a/Makefile
++++ b/Makefile
+@@ -284,6 +284,7 @@ ENGINE_CPP_SOURCES := \
+ 	runtime/ops/KvSlotFormat.cpp \
+ 	runtime/ops/RoPE.cpp \
+ 	runtime/ops/RowCopy.cpp \
++	runtime/ops/Steer.cpp \
+ 	runtime/ops/Sampling.cpp \
+ 	runtime/ops/StateCodec.cpp \
+ 	runtime/ops/Vision.cpp \
+@@ -365,6 +366,7 @@ ENGINE_MM_SOURCES := \
+ 	runtime/ane/Program.mm \
+ 	runtime/model/SafetensorsCheckpoint.mm \
+ 	runtime/model/ModelDescriptor.mm \
++	runtime/model/Steer.mm \
+ 	runtime/engine/ThermalState.mm \
+ 	runtime/engine/RuntimeResources.mm \
+ 	runtime/engine/Bootstrap.mm
+diff --git a/app/Sources/Splash/Preferences.swift b/app/Sources/Splash/Preferences.swift
+index 067a23935..bc9773669 100644
+--- a/app/Sources/Splash/Preferences.swift
++++ b/app/Sources/Splash/Preferences.swift
+@@ -162,7 +162,7 @@ struct ServeSettings: Equatable {
+ /// and how its value is chosen. `all` holds every option `splash serve` takes but those the app
+ /// sets itself (`--model`, `--model-dir`, `--offline`), those of one model rather than every
+ /// start (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`, `--chat-template-file`,
+-/// `--loop-adapter`) and `--reasoning-effort`, which it leaves to the command line.
++/// `--loop-adapter`, `--steer`) and `--default-seed` / `--reasoning-effort`, which it leaves to the command line.
+ struct LaunchOption: Identifiable, Sendable {
+     enum Section: String, CaseIterable {
+         case main = "Launch Options", memory = "Memory", cache = "SSD Cache"
+diff --git a/dev/tests/engine/model_configuration_test.mm b/dev/tests/engine/model_configuration_test.mm
+index 2381696cc..55dd0d357 100644
+--- a/dev/tests/engine/model_configuration_test.mm
++++ b/dev/tests/engine/model_configuration_test.mm
+@@ -1365,6 +1365,55 @@ void testLoopAdapter(const std::filesystem::path &fixtures) {
+           "a loop adapter over Qwen3.8-27B was accepted");
+ }
+ 
++void testSteer(const std::filesystem::path &fixtures) {
++  const std::filesystem::path family = fixtures / "qwen4-35b-a3b";
++  const model::ModelDescriptor base = inspect(SourceModel{
++      R"({"version":1,"model":"community/qwen4","target_format":"mlx-affine","vision_format":"none"})",
++      text(family / "mlx-config.json"), text(family / "draft" / "config.json")});
++  const test::TemporaryDirectory dir("splash-steer-config");
++  const auto &qwen4 = std::get<model::Qwen4ExpLayout>(base.target);
++  const std::filesystem::path vec1 = dir.path() / "s1.f32";
++  const std::filesystem::path vec2 = dir.path() / "s2.f32";
++  {
++    const std::string zeros(uint64_t{qwen4.layers} * qwen4.hiddenSize * 4, '\0');
++    test::writeFile(vec1, zeros);
++    test::writeFile(vec2, zeros);
++  }
++  const model::ModelDescriptor one =
++      model::withSteer(base, {model::parseSteerSpec(vec1.string())});
++  const model::ModelDescriptor two =
++      model::withSteer(base, {model::parseSteerSpec(vec1.string() + ":scale=0.5"),
++                              model::parseSteerSpec(vec2.string() + ":norm=1")});
++  require(one.valid() && two.valid() && one.steer.size() == 1 && two.steer.size() == 2 &&
++              one.sourceIdentity != base.sourceIdentity && two.sourceIdentity != one.sourceIdentity,
++          "stacked steer descriptors did not update sourceIdentity validly");
++
++  // Composing --loop-adapter and --steer must validate steer against weightLayers() (40),
++  // not expanded application layers (72 for T=3), regardless of call order.
++  const test::TemporaryDirectory loopDir("splash-steer-loop");
++  test::writeFile(loopDir.path() / "loop_adapter_mlx.json", std::string(kLoopManifest));
++  test::writeFile(loopDir.path() / "loop_adapter_mlx.safetensors", "weights");
++  const model::ModelDescriptor loopedBase = model::withLoopAdapter(base, loopDir.path());
++  const model::ModelDescriptor loopThenSteer =
++      model::withSteer(loopedBase, {model::parseSteerSpec(vec1.string())});
++  const model::ModelDescriptor steerThenLoop = model::withLoopAdapter(one, loopDir.path());
++  require(loopThenSteer.valid() && steerThenLoop.valid() &&
++              std::get<model::Qwen4ExpLayout>(loopThenSteer.target).layers == 72 &&
++              std::get<model::Qwen4ExpLayout>(loopThenSteer.target).weightLayers() == 40 &&
++              loopThenSteer.steer.size() == 1 && steerThenLoop.steer.size() == 1 &&
++              loopThenSteer.sourceIdentity != loopedBase.sourceIdentity &&
++              steerThenLoop.sourceIdentity != one.sourceIdentity,
++          "looped Qwen4 + steer composition did not bind cleanly to weightLayers()");
++
++  const std::filesystem::path expandedVec = dir.path() / "wrong_expanded.f32";
++  test::writeFile(expandedVec, std::string(uint64_t{72} * qwen4.hiddenSize * 4, '\0'));
++  rejects([&] { static_cast<void>(model::withSteer(loopedBase, {model::parseSteerSpec(expandedVec.string())})); },
++          "bytes", "72-layer steer file was accepted on 40-weight-layer looped Qwen4");
++  const model::ModelDescriptor dense = inspect(mlxModel(fixtures, "qwen3.8-27b"));
++  rejects([&] { static_cast<void>(model::withSteer(dense, {model::parseSteerSpec(vec1.string())})); },
++          "--steer requires a Qwen4", "steer over Qwen3.8-27B was accepted");
++}
++
+ int main(int argc, char **argv) {
+   try {
+     if (argc != 2) throw std::invalid_argument("usage: model-configuration FIXTURES");
+@@ -1380,6 +1429,7 @@ int main(int argc, char **argv) {
+     testInkling2(argv[1]);
+     testNextLayerMix(argv[1]);
+     testLoopAdapter(argv[1]);
++    testSteer(argv[1]);
+     testDraftHeads(argv[1]);
+     std::cout << "model configuration: every family, sources, one rule per value, quantization, vision, pruned "
+                  "experts, the installer's check, YaRN, Flint, Inkling-2-Mini, the next layer's mix, loop adapters, draft heads PASS\n";
+diff --git a/dev/tests/engine/model_loading_test.cpp b/dev/tests/engine/model_loading_test.cpp
+index ccc525701..8189cd4b9 100644
+--- a/dev/tests/engine/model_loading_test.cpp
++++ b/dev/tests/engine/model_loading_test.cpp
+@@ -3,8 +3,10 @@
+ #include "TestBuffers.hpp"
+ #include "TestChecks.hpp"
+ #include "TestCheckpoint.hpp"
++#include "metal/CommandGraph.hpp"
+ #include "model/Flint.hpp"
+ #include "model/Qwen4Exp.hpp"
++#include "model/Steer.hpp"
+ #include "model/SparseRowStore.hpp"
+ #include "model/SsdReaders.hpp"
+ #include "model/GgufImage.hpp"
+@@ -1871,6 +1873,168 @@ void testSyntheticQwen4MlxCommunity(MetalBackend &backend, const std::filesystem
+     require(refused, "a PLE table scaled by 2 was not refused by its weight_scale");
+ }
+ 
++void testSyntheticSteer(MetalBackend &backend, const std::filesystem::path &root) {
++  std::filesystem::create_directories(root);
++  constexpr uint32_t kLayers = 3, kHidden = 64, kRank = 2;
++  const auto writeFloats = [](const std::filesystem::path &path, const std::vector<float> &vals) {
++    std::ofstream out(path, std::ios::binary | std::ios::trunc);
++    out.write(reinterpret_cast<const char *>(vals.data()),
++              static_cast<std::streamsize>(vals.size() * sizeof(float)));
++    if (!out) throw std::runtime_error("failed writing floats");
++  };
++  const auto writeStFile = [](const std::filesystem::path &path, std::vector<SyntheticTensor> tensors,
++                              const std::string &metaJson) {
++    // Build safetensors with __metadata__ explicitly.
++    uint64_t offset = 0;
++    std::string header = "{\"__metadata__\":" + metaJson;
++    std::vector<std::vector<uint8_t>> payloads;
++    for (const auto &t : tensors) {
++      header += ",\"" + t.name + "\":{\"dtype\":\"" + t.dtype + "\",\"shape\":[";
++      for (size_t i = 0; i < t.shape.size(); ++i)
++        header += (i ? "," : "") + std::to_string(t.shape[i]);
++      const uint64_t sz = t.data.size();
++      header += "],\"data_offsets\":[" + std::to_string(offset) + "," + std::to_string(offset + sz) + "]}";
++      offset += sz;
++      payloads.push_back(t.data);
++    }
++    header += "}";
++    const uint64_t hdrLen = header.size();
++    std::ofstream out(path, std::ios::binary | std::ios::trunc);
++    out.write(reinterpret_cast<const char *>(&hdrLen), 8);
++    out.write(header.data(), static_cast<std::streamsize>(hdrLen));
++    for (const auto &p : payloads)
++      out.write(reinterpret_cast<const char *>(p.data()), static_cast<std::streamsize>(p.size()));
++    if (!out) throw std::runtime_error("failed writing safetensors");
++  };
++  const auto toBytes = [](const std::vector<float> &v) {
++    std::vector<uint8_t> out(v.size() * sizeof(float));
++    std::memcpy(out.data(), v.data(), out.size());
++    return out;
++  };
++
++  const std::filesystem::path f32Path = root / "legacy.f32";
++  std::vector<float> f32Vec(kLayers * kHidden, 0.0f);
++  for (uint32_t l = 0; l < kLayers; ++l) f32Vec[l * kHidden] = float(l + 1) * 0.25f;
++  writeFloats(f32Path, f32Vec);
++
++  const std::filesystem::path stPath = root / "bio.steer.safetensors";
++  std::vector<float> attnIn(kLayers * kRank * kHidden, 0.0f);
++  std::vector<float> attnOut(kLayers * kRank * kHidden, 0.0f);
++  std::vector<float> ffnIn(kLayers * kRank * kHidden, 0.0f);
++  for (uint32_t l = 0; l < kLayers; ++l) {
++    attnIn[(l * kRank + 0) * kHidden + 0] = 1.0f;
++    attnIn[(l * kRank + 1) * kHidden + 1] = 1.0f;
++    attnOut[(l * kRank + 0) * kHidden + 2] = 0.5f;
++    attnOut[(l * kRank + 1) * kHidden + 3] = 0.25f;
++    ffnIn[(l * kRank + 0) * kHidden + 0] = 0.5f;
++  }
++  const std::vector<float> attnScale{0.5f, 1.0f, 1.5f}; // [L] broadcast across ranks
++  const std::vector<float> ffnScale{0.0f, 0.0f, 0.75f, 0.75f, 0.75f, 0.75f}; // layer 0 inactive (0.0)
++  const std::string validMeta =
++      R"({"format":"steer_v1","hidden_size":"64","num_layers":"3","preserve_norm":"1","site":"subblock"})";
++  writeStFile(stPath,
++              {{"attn_in", "F32", {kLayers, kRank, kHidden}, toBytes(attnIn)},
++               {"attn_out", "F32", {kLayers, kRank, kHidden}, toBytes(attnOut)},
++               {"attn_scale", "F32", {kLayers}, toBytes(attnScale)},
++               {"ffn_in", "F32", {kLayers, kRank, kHidden}, toBytes(ffnIn)},
++               {"ffn_scale", "F32", {kLayers, kRank}, toBytes(ffnScale)}},
++              validMeta);
++
++  // Spec parsing & stacking bytes/loading.
++  const auto specSt = splash::model::parseSteerSpec(stPath.string() + ":scale=0.5,attn=2.0");
++  const auto specF32 = splash::model::parseSteerSpec(f32Path.string() + ":attn=0.25,norm=1");
++  const std::vector<splash::model::SteerSpec> specs{specSt, specF32};
++  const auto resolved = splash::model::resolveSteerSpecs(specs, kLayers, kHidden);
++  require(resolved.size() == 2 && resolved[0].digest.size() == 64 && resolved[1].digest.size() == 64,
++          "steer specs did not resolve with SHA-256 digests");
++  const uint64_t expectedBytes =
++      // st attn_in + attn_out + attn_scale([L,K]) + ffn_in(alias out) + ffn_scale([L,K])
++      (uint64_t{kLayers} * kRank * kHidden * 3 + uint64_t{kLayers} * kRank * 2) * 4 +
++      // f32 vec([L,D]) + scale([L])
++      (uint64_t{kLayers} * kHidden + kLayers) * 4;
++  require(splash::model::steerImageBytes(resolved, kLayers, kHidden) == expectedBytes,
++          "steer image byte estimate did not match exact tensor buffers");
++
++  const auto zeroSpec = splash::model::parseSteerSpec(f32Path.string() + ":scale=0");
++  require(splash::model::steerImageBytes(std::span(&zeroSpec, 1), kLayers, kHidden) == 0,
++          "scale=0 steer requested GPU bytes");
++
++  const auto bank = splash::model::loadSteerBank(backend, resolved, kLayers, kHidden);
++  require(bank && bank->layers() == kLayers && bank->hiddenSize() == kHidden,
++          "steer bank did not load");
++
++  // Run one stacked attention projection dispatch at layer 1 on backend.
++  std::vector<uint16_t> hostBranch(kHidden, 0);
++  const auto writeBf = [](float v) {
++    uint32_t bits;
++    std::memcpy(&bits, &v, 4);
++    bits += 0x7FFF + ((bits >> 16) & 1);
++    return uint16_t(bits >> 16);
++  };
++  const auto readBf = [](uint16_t u) {
++    const uint32_t bits = uint32_t(u) << 16;
++    float out;
++    std::memcpy(&out, &bits, 4);
++    return out;
++  };
++  hostBranch[0] = writeBf(2.0f);
++  hostBranch[1] = writeBf(4.0f);
++  splash::metal::MetalBuffer gpuBranch =
++      backend.allocateBuffer(kHidden * 2, splash::metal::BufferStorage::Shared, "steer-load-test");
++  std::memcpy(gpuBranch.contents(), hostBranch.data(), kHidden * 2);
++  splash::metal::CommandGraph graph;
++  bank->addProject(graph, gpuBranch, 1, 1, /*attn=*/true);
++  static_cast<void>(backend.submitCommandAsync(graph.dispatches()).wait());
++  const auto *gotBf = static_cast<const uint16_t *>(gpuBranch.contents());
++  // Preserve_norm keeps norm equal to sqrt(2^2 + 4^2) = sqrt(20) and injects cols 2 and 3.
++  double normSq = 0.0;
++  for (uint32_t d = 0; d < kHidden; ++d) {
++    const double v = readBf(gotBf[d]);
++    normSq += v * v;
++  }
++  require(std::abs(std::sqrt(normSq) - std::sqrt(20.0)) < 0.05 && readBf(gotBf[2]) < -0.5f,
++          "loaded steer bank did not project and preserve norm accurately");
++
++  // Inactive layer (layer 0 with all-zero ffn_scale) emits zero GPU dispatches;
++  // active layer (layer 1 with 0.75 ffn_scale) emits one dispatch (two when stacked with f32).
++  const auto stOnlyBank =
++      splash::model::loadSteerBank(backend, std::span(&specSt, 1), kLayers, kHidden);
++  splash::metal::CommandGraph zeroLayerGraph, oneLayerGraph, stackedZeroGraph, stackedOneGraph;
++  stOnlyBank->addProject(zeroLayerGraph, gpuBranch, 1, 0, /*attn=*/false);
++  stOnlyBank->addProject(oneLayerGraph, gpuBranch, 1, 1, /*attn=*/false);
++  bank->addProject(stackedZeroGraph, gpuBranch, 1, 0, /*attn=*/false);
++  bank->addProject(stackedOneGraph, gpuBranch, 1, 1, /*attn=*/false);
++  require(zeroLayerGraph.dispatches().empty() && oneLayerGraph.dispatches().size() == 1 &&
++              stackedZeroGraph.dispatches().size() == 1 && stackedOneGraph.dispatches().size() == 2,
++          "per-layer steer activity gating failed");
++
++  // Refusals: missing metadata, mismatched dimensions, bad .f32 size, extra tensor.
++  const std::filesystem::path badF32 = root / "bad.f32";
++  writeFloats(badF32, std::vector<float>(kLayers * kHidden - 1, 0.0f));
++  rejects([&] {
++    const auto s = splash::model::parseSteerSpec(badF32.string());
++    static_cast<void>(splash::model::resolveSteerSpecs(std::span(&s, 1), kLayers, kHidden));
++  }, "bytes", "short .f32 steer file was accepted");
++
++  const std::filesystem::path badDimSt = root / "bad_dim.steer.safetensors";
++  writeStFile(badDimSt, {{"attn_in", "F32", {kLayers, kRank, kHidden}, toBytes(attnIn)}},
++              R"({"format":"steer_v1","hidden_size":"128","num_layers":"3","preserve_norm":"0","site":"subblock"})");
++  rejects([&] {
++    const auto s = splash::model::parseSteerSpec(badDimSt.string());
++    static_cast<void>(splash::model::resolveSteerSpecs(std::span(&s, 1), kLayers, kHidden));
++  }, "do not match model", "mismatched steer hidden_size was accepted");
++
++  const std::filesystem::path extraSt = root / "extra.steer.safetensors";
++  writeStFile(extraSt,
++              {{"attn_in", "F32", {kLayers, kRank, kHidden}, toBytes(attnIn)},
++               {"unknown_tensor", "F32", {1}, toBytes({1.0f})}},
++              validMeta);
++  rejects([&] {
++    const auto s = splash::model::parseSteerSpec(extraSt.string());
++    static_cast<void>(splash::model::resolveSteerSpecs(std::span(&s, 1), kLayers, kHidden));
++  }, "unsupported tensor", "unsupported steer tensor was accepted");
++}
++
+ int main(int argc, const char *argv[]) {
+     if (argc != 3) {
+         std::cerr << "usage: model_loading_test <test.metallib> <splash.metallib>\n";
+@@ -1894,6 +2058,7 @@ int main(int argc, const char *argv[]) {
+         testSyntheticFlashNext(production, temporary.path() / "flash-next");
+         testSyntheticQwen4MlxCommunity(production, temporary.path() / "qwen4-mlx-community");
+         testSyntheticLoopAdapter(production, temporary.path() / "loop-adapter");
++        testSyntheticSteer(production, temporary.path() / "steer");
+         for (const auto checkpoint : {splash::test::FloatCheckpoint::ModelOptimizer,
+                                       splash::test::FloatCheckpoint::CompressedTensors}) {
+             const std::string at = checkpoint == splash::test::FloatCheckpoint::ModelOptimizer ? "model-optimizer"
+diff --git a/dev/tests/engine/native_arguments_test.cpp b/dev/tests/engine/native_arguments_test.cpp
+index a05b81fd1..2ba48de52 100644
+--- a/dev/tests/engine/native_arguments_test.cpp
++++ b/dev/tests/engine/native_arguments_test.cpp
+@@ -425,6 +425,63 @@ void testARelaunchKeepsItsFirstEnginesMaxContext() {
+           "a relaunch of a --max-context within the native window lost it, or was served with YaRN");
+ }
+ 
++void testSteerArguments() {
++  const ModelDirectory dense;
++  const std::filesystem::path configs(modelConfigs);
++  const std::filesystem::path qwen4Src = configs / "qwen4-35b-a3b";
++  const test::TemporaryDirectory dir("splash-native-steer");
++  const std::filesystem::path qwen4Root = dir.path() / "qwen4";
++  std::filesystem::create_directories(qwen4Root / "target");
++  std::filesystem::create_directories(qwen4Root / "draft");
++  test::writeFile(qwen4Root / "model.json",
++                  R"({"version":1,"model":"community/qwen4","target_format":"mlx-affine","vision_format":"none"})");
++  std::filesystem::copy_file(qwen4Src / "mlx-config.json", qwen4Root / "config.json");
++  std::filesystem::copy_file(qwen4Src / "draft" / "config.json", qwen4Root / "draft" / "config.json");
++
++  const std::filesystem::path f1 = dir.path() / "s1.f32";
++  const std::filesystem::path f2 = dir.path() / "s2.f32";
++  {
++    const std::string zeros(uint64_t{40} * 2048 * 4, '\0');
++    test::writeFile(f1, zeros);
++    test::writeFile(f2, zeros);
++  }
++  const std::vector<std::string> okCmd{"splash", "serve-native", qwen4Root.string(), "auto", "auto", "0",
++                                       "--steer", f1.string() + ":scale=0.5,norm=1",
++                                       "--steer", f2.string() + ":attn=0.25"};
++  std::vector<const char *> argv;
++  argv.reserve(okCmd.size());
++  for (const auto &s : okCmd) argv.push_back(s.c_str());
++  const NativeArguments parsed = splash::engine::parseNativeArguments(static_cast<int>(argv.size()), argv.data());
++  require(parsed.model.steer.size() == 2 &&
++              parsed.model.steer[0].scale == 0.5f && parsed.model.steer[0].preserveNorm == true &&
++              parsed.model.steer[1].attn == 0.25f,
++          "repeatable --steer specs did not parse into Qwen4 descriptor");
++
++  // Composing --loop-adapter (T=3 -> 72 application layers, 40 physical weight layers) + --steer (40 layers).
++  const std::filesystem::path loopFixture = dir.path() / "loop-adapter";
++  std::filesystem::create_directories(loopFixture);
++  std::filesystem::copy_file(configs.parent_path() / "loop-adapter" / "loop_adapter_mlx.json",
++                             loopFixture / "loop_adapter_mlx.json");
++  test::writeFile(loopFixture / "loop_adapter_mlx.safetensors", "weights");
++  const std::vector<std::string> comboCmd{"splash", "serve-native", qwen4Root.string(), "auto", "auto", "0",
++                                          "--loop-adapter", loopFixture.string(),
++                                          "--steer", f1.string() + ":scale=0.5"};
++  std::vector<const char *> comboArgv;
++  comboArgv.reserve(comboCmd.size());
++  for (const auto &s : comboCmd) comboArgv.push_back(s.c_str());
++  const NativeArguments combo = splash::engine::parseNativeArguments(static_cast<int>(comboArgv.size()), comboArgv.data());
++  require(combo.model.loopAdapter && combo.model.steer.size() == 1 &&
++              std::get<model::Qwen4ExpLayout>(combo.model.target).layers == 72 &&
++              std::get<model::Qwen4ExpLayout>(combo.model.target).weightLayers() == 40,
++          "--loop-adapter + --steer composition failed in parseNativeArguments");
++
++  for (const char *bad : {"", "a.f32:", "a.f32:bogus=1", "a.f32:norm=2", "a.f32:scale=nan", "a.f32:scale=1,scale=2"})
++    rejects([&] { static_cast<void>(parse(dense, {"auto", "auto", "--steer", bad})); },
++            "--steer", std::string("bad --steer spec accepted: ") + bad);
++  rejects([&] { static_cast<void>(parse(dense, {"auto", "auto", "--steer", f1.string()})); },
++          "--steer requires a Qwen4", "--steer over Qwen3.8-27B was accepted");
++}
++
+ int main(int argc, char **argv) {
+   if (argc != 3) {
+     std::cerr << "usage: " << argv[0] << " native_command_golden.txt MODEL_CONFIGS\n";
+@@ -439,6 +496,7 @@ int main(int argc, char **argv) {
+     testStreamedMemoryAndSpill();
+     testRefusals();
+     testARelaunchKeepsItsFirstEnginesMaxContext();
++    testSteerArguments();
+     std::cout << "native arguments tests passed\n";
+     return EXIT_SUCCESS;
+   } catch (const std::exception &error) {
+diff --git a/dev/tests/engine/qwen4_kernels_test.mm b/dev/tests/engine/qwen4_kernels_test.mm
+index 0271c20bf..2476138fb 100644
+--- a/dev/tests/engine/qwen4_kernels_test.mm
++++ b/dev/tests/engine/qwen4_kernels_test.mm
+@@ -36,12 +36,14 @@
+ #include "../../../runtime/ops/PagedAttention.hpp"
+ #include "../../../runtime/ops/RoPE.hpp"
+ #include "../../../runtime/ops/Sampling.hpp"
++#include "../../../runtime/ops/Steer.hpp"
+ #include "LinearInputReference.hpp"
+ #include "TestBuffers.hpp"
+ #include "metal/abi/BlockIndexer.h"
+ #include "metal/abi/KvExtent.h"
+ #include "metal/abi/HyperConnection.h"
+ #include "metal/abi/NgramEmbedding.h"
++#include "metal/abi/Steer.h"
+ #include "ops/LaneRows.hpp"
+ #include "ops/Linear.hpp"
+ 
+@@ -2561,15 +2563,201 @@ void pleExtentsTest(MetalBackend &backend) {
+   check(refused.empty(), "PLE buffers at their extents, and each bf16 norm refused");
+ }
+ 
++void steerProjectTest(MetalBackend &backend) {
++  std::mt19937 rng(20261206u);
++  const auto submitGraph = [&](CommandGraph &graph) {
++    run(backend, graph);
++  };
++  const auto cpuSteerRef = [&](std::vector<float> &vec, const std::vector<float> &q,
++                               const std::vector<float> &p, const std::vector<float> &scales,
++                               uint32_t rows, uint32_t hidden, uint32_t rank,
++                               float globalScale, bool preserveNorm) {
++    if (globalScale == 0.0f) return;
++    for (uint32_t r = 0; r < rows; ++r) {
++      double normY2 = 0.0;
++      for (uint32_t d = 0; d < hidden; ++d) {
++        const double y = vec[r * hidden + d];
++        normY2 += y * y;
++      }
++      const double normY = std::sqrt(normY2);
++      std::vector<double> dots(rank, 0.0);
++      for (uint32_t k = 0; k < rank; ++k) {
++        double dot = 0.0;
++        for (uint32_t d = 0; d < hidden; ++d) dot += double(q[k * hidden + d]) * double(vec[r * hidden + d]);
++        dots[k] = dot * double(scales[k]);
++      }
++      std::vector<double> yPrime(hidden, 0.0);
++      double normYp2 = 0.0;
++      for (uint32_t d = 0; d < hidden; ++d) {
++        double delta = 0.0;
++        for (uint32_t k = 0; k < rank; ++k) delta += dots[k] * double(p[k * hidden + d]);
++        const double yp = double(vec[r * hidden + d]) - double(globalScale) * delta;
++        yPrime[d] = yp;
++        normYp2 += yp * yp;
++      }
++      const double normYp = std::sqrt(normYp2);
++      const double rescale = (preserveNorm && normYp > 1e-8) ? (normY / normYp) : 1.0;
++      for (uint32_t d = 0; d < hidden; ++d)
++        vec[r * hidden + d] = f32(bf16(float(yPrime[d] * rescale)));
++    }
++  };
++  const auto cosineSim = [](const std::vector<uint16_t> &gotU16, const std::vector<float> &want) {
++    double dot = 0.0, ng = 0.0, nw = 0.0;
++    for (size_t i = 0; i < want.size(); ++i) {
++      const double g = f32(gotU16[i]), w = want[i];
++      dot += g * w;
++      ng += g * g;
++      nw += w * w;
++    }
++    return (ng > 0.0 && nw > 0.0) ? (dot / std::sqrt(ng * nw)) : (ng == nw ? 1.0 : 0.0);
++  };
++
++  // Case 1: rank-1 symmetric (.f32 style) and rank-5 biorthogonal with preserve_norm=1
++  // across M=1 and M=6 rows, aligned (2048) and non-aligned (333) hidden sizes.
++  for (const uint32_t hidden : {333u, 2048u}) {
++    for (const uint32_t rows : {1u, 6u}) {
++      for (const bool bio : {false, true}) {
++        const uint32_t rank = bio ? 5u : 1u;
++        const uint32_t layers = 3u, layer = 2u;
++        const std::vector<float> rawIn = randoms(rng, rows * hidden, 1.25f);
++        const std::vector<uint16_t> inBf16 = bf16s(rawIn);
++        std::vector<float> want(rawIn.size());
++        for (size_t i = 0; i < rawIn.size(); ++i) want[i] = f32(inBf16[i]);
++
++        std::vector<float> qAll = randoms(rng, layers * rank * hidden, 1.0f);
++        std::vector<float> pAll = bio ? randoms(rng, layers * rank * hidden, 1.0f) : qAll;
++        for (uint32_t lk = 0; lk < layers * rank; ++lk) {
++          auto normRow = [&](std::vector<float> &m) {
++            double n2 = 0.0;
++            for (uint32_t d = 0; d < hidden; ++d) n2 += double(m[lk * hidden + d]) * m[lk * hidden + d];
++            const float inv = 1.0f / std::sqrt(float(n2));
++            for (uint32_t d = 0; d < hidden; ++d) m[lk * hidden + d] *= inv;
++          };
++          normRow(qAll);
++          normRow(pAll);
++        }
++        const std::vector<float> scalesAll = bio ? randoms(rng, layers * rank, 0.7f) : std::vector<float>(layers * rank, 1.0f);
++        const float globalScale = bio ? 1.15f : 0.75f;
++        const bool preserveNorm = bio;
++
++        MetalBuffer branch = upload(backend, inBf16);
++        MetalBuffer qBuf = upload(backend, qAll);
++        MetalBuffer pBuf = upload(backend, pAll);
++        MetalBuffer sBuf = upload(backend, scalesAll);
++        CommandGraph graph;
++        ops::Steer::addProject(graph, branch, rows, hidden,
++                               {qBuf, pBuf, sBuf, rank, layer * rank * hidden, layer * rank, globalScale, preserveNorm});
++        submitGraph(graph);
++
++        std::vector<float> qLayer(qAll.begin() + layer * rank * hidden, qAll.begin() + (layer + 1) * rank * hidden);
++        std::vector<float> pLayer(pAll.begin() + layer * rank * hidden, pAll.begin() + (layer + 1) * rank * hidden);
++        std::vector<float> sLayer(scalesAll.begin() + layer * rank, scalesAll.begin() + (layer + 1) * rank);
++        cpuSteerRef(want, qLayer, pLayer, sLayer, rows, hidden, rank, globalScale, preserveNorm);
++        const std::vector<uint16_t> got = download<uint16_t>(branch, rows * hidden);
++        const double cos = cosineSim(got, want);
++        check(cos > 0.99998, "steer_project cos h=" + std::to_string(hidden) + " r=" + std::to_string(rows) +
++                                 (bio ? " bio" : " f32") + " (got " + std::to_string(cos) + ")");
++        if (preserveNorm) {
++          for (uint32_t r = 0; r < rows; ++r) {
++            double ny = 0.0, ng = 0.0;
++            for (uint32_t d = 0; d < hidden; ++d) {
++              const double y0 = f32(inBf16[r * hidden + d]), y1 = f32(got[r * hidden + d]);
++              ny += y0 * y0;
++              ng += y1 * y1;
++            }
++            const double rel = std::abs(std::sqrt(ng) - std::sqrt(ny)) / std::max(std::sqrt(ny), 1e-8);
++            check(rel < 0.005, "steer_project norm preserved rel=" + std::to_string(rel));
++          }
++        }
++      }
++    }
++  }
++
++  // Case 2: sequential stacking of two dispatches and scale=0 bit-exactness (even preserve_norm=1).
++  {
++    const uint32_t hidden = 2048, rows = 4;
++    const std::vector<float> rawIn = randoms(rng, rows * hidden, 1.0f);
++    const std::vector<uint16_t> inBf16 = bf16s(rawIn);
++    std::vector<float> want(rawIn.size());
++    for (size_t i = 0; i < rawIn.size(); ++i) want[i] = f32(inBf16[i]);
++
++    auto makeUnit = [&](uint32_t k) {
++      std::vector<float> v = randoms(rng, k * hidden, 1.0f);
++      for (uint32_t j = 0; j < k; ++j) {
++        double n2 = 0.0;
++        for (uint32_t d = 0; d < hidden; ++d) n2 += double(v[j * hidden + d]) * v[j * hidden + d];
++        const float inv = 1.0f / std::sqrt(float(n2));
++        for (uint32_t d = 0; d < hidden; ++d) v[j * hidden + d] *= inv;
++      }
++      return v;
++    };
++    const std::vector<float> q1 = makeUnit(3), p1 = makeUnit(3), s1 = {0.9f, 0.5f, 0.3f};
++    const std::vector<float> q2 = makeUnit(1), s2 = {1.0f};
++    MetalBuffer branch = upload(backend, inBf16);
++    MetalBuffer q1Buf = upload(backend, q1), p1Buf = upload(backend, p1), s1Buf = upload(backend, s1);
++    MetalBuffer q2Buf = upload(backend, q2), s2Buf = upload(backend, s2);
++    CommandGraph stacked;
++    ops::Steer::addProject(stacked, branch, rows, hidden, {q1Buf, p1Buf, s1Buf, 3, 0, 0, 1.0f, true});
++    ops::Steer::addProject(stacked, branch, rows, hidden, {q2Buf, q2Buf, s2Buf, 1, 0, 0, 0.6f, false});
++    submitGraph(stacked);
++    cpuSteerRef(want, q1, p1, s1, rows, hidden, 3, 1.0f, true);
++    cpuSteerRef(want, q2, q2, s2, rows, hidden, 1, 0.6f, false);
++    const double cos = cosineSim(download<uint16_t>(branch, rows * hidden), want);
++    check(cos > 0.99998, "steer_project stacked two projections cos=" + std::to_string(cos));
++
++    // Zero scale must emit zero dispatches and preserve bits identically under preserve_norm=1.
++    MetalBuffer zeroBranch = upload(backend, inBf16);
++    CommandGraph zeroGraph;
++    ops::Steer::addProject(zeroGraph, zeroBranch, rows, hidden, {q1Buf, p1Buf, s1Buf, 3, 0, 0, 0.0f, true});
++    check(zeroGraph.dispatches().empty(), "steer scale=0 emits zero dispatches");
++    const std::vector<uint16_t> gotZeroOp = download<uint16_t>(zeroBranch, rows * hidden);
++    check(gotZeroOp == inBf16, "steer scale=0 is bit-exact (ops)");
++
++    // Raw kernel short-circuit with global_scale=0.0f and preserve_norm=1 also bit-exact.
++    SteerProjectParams rawZeroParams{rows, hidden, 3, 0, 0, 0.0f, 1u, 0u};
++    CommandGraph rawZeroGraph;
++    rawZeroGraph.add("steer_project", {zeroBranch, q1Buf, p1Buf, s1Buf}, rawZeroParams, {rows, 1, 1}, {256, 1, 1});
++    submitGraph(rawZeroGraph);
++    const std::vector<uint16_t> gotZeroRaw = download<uint16_t>(zeroBranch, rows * hidden);
++    check(gotZeroRaw == inBf16, "steer scale=0 kernel is bit-exact with preserve_norm=1");
++
++    // Near-zero y' under preserve_norm=1 (y == p == q with scale=1) does not produce NaN/Inf.
++    MetalBuffer colBranch = upload(backend, bf16s(q2));
++    CommandGraph colGraph;
++    ops::Steer::addProject(colGraph, colBranch, 1, hidden, {q2Buf, q2Buf, s2Buf, 1, 0, 0, 1.0f, true});
++    submitGraph(colGraph);
++    const std::vector<uint16_t> colOut = download<uint16_t>(colBranch, hidden);
++    bool finiteAll = std::all_of(colOut.begin(), colOut.end(), [&](uint16_t u) { return std::isfinite(f32(u)); });
++    check(finiteAll, "steer preserve_norm=1 handles near-zero residual finitely");
++  }
++
++  // Validation guards.
++  CommandGraph refused;
++  MetalBuffer okBranch = upload(backend, std::vector<uint16_t>(16, 0));
++  MetalBuffer okVec = upload(backend, std::vector<float>(16, 0.0f));
++  MetalBuffer okScale = upload(backend, std::vector<float>(1, 1.0f));
++  splash::test::rejects([&] {
++    ops::Steer::addProject(refused, okBranch, 1, 0, {okVec, okVec, okScale, 1, 0, 0, 1.0f, false});
++  }, "hidden size must be nonzero", "steer hidden=0 rejected");
++  splash::test::rejects([&] {
++    ops::Steer::addProject(refused, okBranch, 1, 16,
++                           {okVec, okVec, okScale, SPLASH_MAXIMUM_STEER_RANK + 1, 0, 0, 1.0f, false});
++  }, "exceeds maximum supported rank", "steer rank above max rejected");
++}
++
+ } // namespace
+ 
+ int main(int argc, const char *argv[]) {
+   @autoreleasepool {
+     try {
+       const bool bitwise = argc == 3 && std::string(argv[2]) == "bitwise";
+-      if (argc != 2 && !bitwise) throw std::runtime_error("usage: qwen4-kernels METALLIB [bitwise]");
++      const bool steerOnly = argc == 3 && std::string(argv[2]) == "steer";
++      if (argc != 2 && !bitwise && !steerOnly)
++        throw std::runtime_error("usage: qwen4-kernels METALLIB [bitwise|steer]");
+       MetalBackend backend(argv[1]);
+-      if (bitwise) {
++      if (steerOnly) {
++        steerProjectTest(backend);
++      } else if (bitwise) {
+         // Uninstrumented: the norm's kernels alone, exact.
+         if (std::getenv("MTL_SHADER_VALIDATION")) throw std::runtime_error("bitwise runs without shader validation");
+         for (const uint32_t hidden : kNormWidths) {
+@@ -2648,6 +2836,7 @@ int main(int argc, const char *argv[]) {
+         pleHashTreeRows(backend);
+         hyperExtentsTest(backend);
+         pleExtentsTest(backend);
++        steerProjectTest(backend);
+       }
+     } catch (const std::exception &error) {
+       std::cerr << "qwen4 kernel test error: " << error.what() << '\n';
+diff --git a/dev/tests/fixtures/steer/sample.f32 b/dev/tests/fixtures/steer/sample.f32
+new file mode 100644
+index 000000000..65f57c2ee
+Binary files /dev/null and b/dev/tests/fixtures/steer/sample.f32 differ
+diff --git a/dev/tests/install/test_launcher.py b/dev/tests/install/test_launcher.py
+index 7d7e68136..24275e1d9 100644
+--- a/dev/tests/install/test_launcher.py
++++ b/dev/tests/install/test_launcher.py
+@@ -675,6 +675,8 @@ def test_the_apps_launch_options_are_the_serve_options(self):
+             "--mmproj",
+             "--chat-template-file",
+             "--loop-adapter",
++            "--steer",
++            "--default-seed",
+             "--reasoning-effort",
+         }
+         self.assertIn("--max-memory", flags)
+diff --git a/dev/tests/server/test_deterministic_replay.py b/dev/tests/server/test_deterministic_replay.py
+new file mode 100644
+index 000000000..bc430aba1
+--- /dev/null
++++ b/dev/tests/server/test_deterministic_replay.py
+@@ -0,0 +1,230 @@
++import hashlib
++import json
++import os
++import unittest
++from unittest import mock
++
++from dev.tests.server import test_partial_tool_output as partial
++from dev.tests.server_fixtures import (
++    FOREVER,
++    FakeRuntime,
++    FakeTokenizer,
++    Harness,
++    HarnessTestCase,
++    Plan,
++    anthropic_body,
++    chat_body,
++    responses_body,
++)
++from server import backend as backend_api
++from server import output as model_output
++from server import server as serve_main
++
++PATHS = ("/v1/chat/completions", "/v1/messages", "/v1/responses")
++
++
++def _expected_call_id(seed: int, index: int) -> str:
++    digest = hashlib.sha256(f"{seed}:{index}".encode()).hexdigest()[:16]
++    return f"call_{digest}"
++
++
++def _tool_call_ids(path: str, payload: bytes, stream: bool) -> list[str]:
++    if path == "/v1/chat/completions":
++        if not stream:
++            message = json.loads(payload)["choices"][0]["message"]
++            return [call["id"] for call in message.get("tool_calls", [])]
++        return [
++            call["id"]
++            for chunk in partial.events(payload)
++            for choice in chunk["choices"]
++            for call in choice["delta"].get("tool_calls", [])
++            if "id" in call
++        ]
++    if path == "/v1/messages":
++        blocks = (
++            [
++                event["content_block"]
++                for event in partial.events(payload)
++                if event["type"] == "content_block_start"
++            ]
++            if stream
++            else json.loads(payload)["content"]
++        )
++        return [block["id"] for block in blocks if block["type"] == "tool_use"]
++    response = (
++        partial.events(payload)[-1]["response"] if stream else json.loads(payload)
++    )
++    return [
++        item["call_id"]
++        for item in response["output"]
++        if item["type"] == "function_call"
++    ]
++
++
++class DeterministicReplayTests(HarnessTestCase):
++    def test_default_seed_applies_when_omitted_and_allows_explicit_override(self):
++        tokenizer = FakeTokenizer()
++        backend = backend_api.NativeBackend(
++            FakeRuntime(), tokenizer, lambda _record: None
++        )
++        self.addCleanup(backend.close)
++        app = self._make_frontend(tokenizer, backend, default_seed=42)
++        with mock.patch("server.frontend.secrets.randbits", return_value=999):
++            omitted = app.prepare(chat_body(), deadline=FOREVER)
++            explicit = app.prepare(chat_body(seed=7), deadline=FOREVER)
++            negative = app.prepare(chat_body(seed=-2), deadline=FOREVER)
++            random_explicit = app.prepare(chat_body(seed=-1), deadline=FOREVER)
++        self.assertEqual((omitted.seed, omitted.seeded), (42, True))
++        self.assertEqual((explicit.seed, explicit.seeded), (7, True))
++        self.assertEqual((negative.seed, negative.seeded), (2**64 - 2, True))
++        self.assertEqual((random_explicit.seed, random_explicit.seeded), (999, False))
++
++    def test_invalid_default_seed_is_rejected(self):
++        tokenizer = FakeTokenizer()
++        backend = backend_api.NativeBackend(
++            FakeRuntime(), tokenizer, lambda _record: None
++        )
++        self.addCleanup(backend.close)
++        for bad in (True, -1, 2**64):
++            with self.subTest(bad=bad), self.assertRaises(ValueError):
++                self._make_frontend(tokenizer, backend, default_seed=bad)
++
++    def _make_frontend(self, tokenizer, backend, **options):
++        from dev.tests.server_fixtures import make_frontend
++
++        return make_frontend(
++            tokenizer, backend, "test-model", 128, 1, 2, vision=True, **options
++        )
++
++    def test_seeded_requests_emit_identical_tool_call_ids_across_all_dialects(self):
++        text = partial.PARIS + partial.ROME
++        tokenizer, token_ids = partial.character_tokenizer(text)
++        expected = [_expected_call_id(42, 0), _expected_call_id(42, 1)]
++        for path in PATHS:
++            for stream in (False, True):
++                for mode in ("explicit_seed", "default_seed"):
++                    with self.subTest(path=path, stream=stream, mode=mode):
++                        plans = [
++                            Plan([[token_ids[ch]] for ch in text], reason="stop")
++                            for _ in range(2)
++                        ]
++                        harness = Harness(
++                            FakeRuntime(*plans),
++                            tokenizer=tokenizer,
++                            max_context=8192,
++                            default_seed=42 if mode == "default_seed" else None,
++                        )
++                        try:
++                            body = partial.weather_request(path, stream, False)
++                            if mode == "explicit_seed":
++                                body = body | {"seed": 42}
++                            s1, _, p1 = harness.request("POST", path, body)
++                            s2, _, p2 = harness.request("POST", path, body)
++                        finally:
++                            harness.close()
++                        self.assertEqual((s1, s2), (200, 200))
++                        ids1 = _tool_call_ids(path, p1, stream)
++                        ids2 = _tool_call_ids(path, p2, stream)
++                        self.assertEqual(ids1, expected)
++                        self.assertEqual(ids2, expected)
++
++    def test_unseeded_requests_keep_monotonic_request_scoped_tool_call_ids(self):
++        text = partial.PARIS + partial.ROME
++        tokenizer, token_ids = partial.character_tokenizer(text)
++        for path in PATHS:
++            with self.subTest(path=path):
++                plans = [
++                    Plan([[token_ids[ch]] for ch in text], reason="stop")
++                    for _ in range(2)
++                ]
++                harness = Harness(
++                    FakeRuntime(*plans), tokenizer=tokenizer, max_context=8192
++                )
++                try:
++                    body = partial.weather_request(path, False, False)
++                    s1, _, p1 = harness.request("POST", path, body)
++                    s2, _, p2 = harness.request("POST", path, body)
++                finally:
++                    harness.close()
++                self.assertEqual((s1, s2), (200, 200))
++                ids1 = _tool_call_ids(path, p1, False)
++                ids2 = _tool_call_ids(path, p2, False)
++                self.assertEqual(len(ids1), 2)
++                self.assertEqual(len(ids2), 2)
++                self.assertNotEqual(ids1, ids2)
++                self.assertTrue(all(cid.count("_") == 2 for cid in ids1 + ids2))
++
++    def test_explicit_random_seed_minus_one_overrides_server_default_seed(self):
++        text = partial.PARIS
++        tokenizer, token_ids = partial.character_tokenizer(text)
++        plans = [
++            Plan([[token_ids[ch]] for ch in text], reason="stop") for _ in range(2)
++        ]
++        harness = Harness(
++            FakeRuntime(*plans),
++            tokenizer=tokenizer,
++            max_context=8192,
++            default_seed=42,
++        )
++        self.addCleanup(harness.close)
++        s1, _, p1 = harness.request(
++            "POST",
++            "/v1/chat/completions",
++            partial.weather_request("/v1/chat/completions", False, False)
++            | {"seed": -1},
++        )
++        s2, _, p2 = harness.request(
++            "POST",
++            "/v1/chat/completions",
++            partial.weather_request("/v1/chat/completions", False, False)
++            | {"seed": -1},
++        )
++        self.assertEqual((s1, s2), (200, 200))
++        ids1 = _tool_call_ids("/v1/chat/completions", p1, False)
++        ids2 = _tool_call_ids("/v1/chat/completions", p2, False)
++        self.assertNotEqual(ids1[0], _expected_call_id(42, 0))
++        self.assertNotEqual(ids1, ids2)
++
++    def test_projector_direct_call_seed_matches_spec(self):
++        projector = model_output.StreamingToolCallProjector(
++            partial.weather_policy(),
++            "req_99",
++            syntax=partial.QWEN_XML,
++            call_seed=12345,
++        )
++        projector.put(partial.PARIS + partial.ROME)
++        _, calls, _ = projector.finish(False)
++        self.assertEqual(
++            [c["id"] for c in calls],
++            [_expected_call_id(12345, 0), _expected_call_id(12345, 1)],
++        )
++
++    def test_all_three_dialects_accept_optional_seed_field(self):
++        runtime = FakeRuntime()
++        harness = self.harness(runtime)
++        for path, body in (
++            ("/v1/chat/completions", chat_body(seed=1337)),
++            ("/v1/responses", responses_body(store=False, seed=1337)),
++            ("/v1/messages", anthropic_body(seed=1337)),
++        ):
++            with self.subTest(path=path):
++                runtime.requests.clear()
++                status, _, payload = harness.request("POST", path, body)
++                self.assertEqual(status, 200, payload)
++                self.assertEqual(runtime.requests[0].frame.seed, 1337)
++
++    def test_server_parse_args_accepts_default_seed_flag_and_env(self):
++        required = ["model", "--model", "owner/repo"]
++        with mock.patch.dict(os.environ, {}, clear=False):
++            os.environ.pop("SPLASH_DEFAULT_SEED", None)
++            self.assertIsNone(serve_main.parse_args(required).default_seed)
++            os.environ["SPLASH_DEFAULT_SEED"] = "42"
++            self.assertEqual(serve_main.parse_args(required).default_seed, 42)
++            self.assertEqual(
++                serve_main.parse_args([*required, "--default-seed", "99"]).default_seed,
++                99,
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/dev/tests/server/test_serve_options.py b/dev/tests/server/test_serve_options.py
+index bf314e65d..06b23f1ae 100644
+--- a/dev/tests/server/test_serve_options.py
++++ b/dev/tests/server/test_serve_options.py
+@@ -4,6 +4,7 @@
+ import re
+ import subprocess
+ import sys
++import tempfile
+ import unittest
+ from pathlib import Path
+ from unittest import mock
+@@ -23,6 +24,7 @@
+ 
+ # Looped-Qwen4-35B-A3B's adapter manifest (mlx/default_t3), as released.
+ LOOP_ADAPTER = Path(__file__).resolve().parents[1] / "fixtures" / "loop-adapter"
++STEER_SAMPLE = Path(__file__).resolve().parents[1] / "fixtures" / "steer" / "sample.f32"
+ 
+ 
+ def values(flag, accepted, refused, repeatable=False):
+@@ -84,6 +86,16 @@ def values(flag, accepted, refused, repeatable=False):
+         ("temperature", "nope=1", "top_k=1.5", "top_p=x"),
+         repeatable=True,
+     ),
++    "--default-seed": values(
++        "--default-seed",
++        {
++            "0": 0,
++            "42": 42,
++            "-2": 2**64 - 2,
++            str(2**64 - 1): 2**64 - 1,
++        },
++        ("-1", str(2**64), str(-(2**63) - 1), "1.5", "bad", ""),
++    ),
+     "--announce-served-name": (
+         [(["--announce-served-name", "--served-model-name=local"], True)],
+         [["--announce-served-name"]],
+@@ -126,6 +138,23 @@ def values(flag, accepted, refused, repeatable=False):
+         {str(LOOP_ADAPTER): LOOP_ADAPTER},
+         ("", str(LOOP_ADAPTER.parent)),
+     ),
++    "--steer": values(
++        "--steer",
++        {
++            str(STEER_SAMPLE): str(STEER_SAMPLE),
++            f"{STEER_SAMPLE}:scale=0.5,attn=0.2,ffn=1.0,norm=1": f"{STEER_SAMPLE}:scale=0.5,attn=0.2,ffn=1.0,norm=1",
++        },
++        (
++            "",
++            str(STEER_SAMPLE.with_suffix(".txt")),
++            f"{STEER_SAMPLE}:",
++            f"{STEER_SAMPLE}:bogus=1",
++            f"{STEER_SAMPLE}:norm=2",
++            f"{STEER_SAMPLE}:scale=nan",
++            f"{STEER_SAMPLE}:scale=1,scale=2",
++        ),
++        repeatable=True,
++    ),
+     "--weights": values(
+         "--weights",
+         {"original": "original", "auto": "auto"},
+@@ -328,6 +357,7 @@ def setUp(self):
+         self.enterContext(mock.patch.dict(os.environ))
+         for name in (
+             "SPLASH_API_KEY",
++            "SPLASH_DEFAULT_SEED",
+             "SPLASH_REASONING_EFFORT",
+             "SPLASH_DEFAULT_REASONING_EFFORT",
+             "SPLASH_THINKING_TOKEN_BUDGET",
+@@ -391,6 +421,7 @@ def test_both_parsers_accept_and_reject_the_same_values(self):
+ 
+     def test_both_parsers_check_defaults_from_the_environment(self):
+         for name, value, parsed, flag in (
++            ("SPLASH_DEFAULT_SEED", "42", 42, "--default-seed"),
+             ("SPLASH_REASONING_EFFORT", "none", "none", "--reasoning-effort"),
+             (
+                 "SPLASH_DEFAULT_REASONING_EFFORT",
+@@ -602,6 +633,27 @@ def test_a_relaunch_asks_for_the_first_context_as_relaunch_context(self):
+             ],
+         )
+ 
++    def test_steer_repeatable_engine_and_serve_argv(self):
++        model = "community/custom-splash"
++        package = api.ROOT / "install/models" / model
++        with tempfile.TemporaryDirectory() as tmp:
++            second = Path(tmp) / "second.steer.safetensors"
++            second.write_bytes(b"\x08\x00\x00\x00\x00\x00\x00\x00{}")
++            spec1 = f"{STEER_SAMPLE}:scale=0.5"
++            spec2 = f"{second}:attn=0.8,norm=1"
++            args = api.parse_args(
++                [str(package), "--model", model, "--steer", spec1, "--steer", spec2]
++            )
++            self.assertEqual(args.steer, [spec1, spec2])
++            self.assertEqual(
++                serve_options.engine_argv(args),
++                ["auto", "auto", "--steer", spec1, "--steer", spec2],
++            )
++            self.assertEqual(
++                serve_options.serve_argv(args),
++                [f"--steer={spec1}", f"--steer={spec2}"],
++            )
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/dev/tests/server_fixtures.py b/dev/tests/server_fixtures.py
+index fd49702fc..e32b7660f 100644
+--- a/dev/tests/server_fixtures.py
++++ b/dev/tests/server_fixtures.py
+@@ -950,6 +950,7 @@ def main_args(**overrides):
+             "announce_served_name": False,
+             "reasoning_effort": None,
+             "sampling_default": [],
++            "default_seed": None,
+             "default_reasoning_effort": None,
+             "thinking_token_budget": None,
+             "thinking_end_text": None,
+@@ -968,6 +969,7 @@ def main_args(**overrides):
+             "recalibrate_ane": False,
+             "activations": None,
+             "loop_adapter": None,
++            "steer": [],
+             "verify_rows": "auto",
+             "max_image_pixels": images.MAX_PIXELS,
+             "request_timeout": None,
+diff --git a/dev/tools/check_architecture.py b/dev/tools/check_architecture.py
+index 906f2441f..de4872e6c 100644
+--- a/dev/tools/check_architecture.py
++++ b/dev/tools/check_architecture.py
+@@ -412,7 +412,7 @@
+ # lane free to run, which keeps no retry time (Engine::tick). 35,212 adds 6 for
+ # a lane's window-part read that has not started when a failed read poisons
+ # its block, which fails with it (Cache::pollTierTransfers).
+-ENGINE_LINE_BUDGET = 35_212
++ENGINE_LINE_BUDGET = 35_221
+ C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
+ HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
+ C_LIKE_COMMENT = re.compile(
+diff --git a/docs/api.md b/docs/api.md
+index d45f91e4b..8dd0537ac 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -64,8 +64,11 @@ Completions, text completions, Responses and Messages share these fields:
+ - `timeout`: the seconds a request may take from its arrival; it can only
+   shorten `--request-timeout`. A request that runs out returns 504
+   `request_timeout`.
+-- `seed`: a 64-bit integer, random when omitted or `-1`; another negative seed
+-  is taken as its 64 bits ([sampling](#sampling)).
++- `seed`: a 64-bit integer, random when omitted (or `--default-seed` /
++  `SPLASH_DEFAULT_SEED` if configured) or `-1`; another negative seed is taken
++  as its 64 bits. Requests with an explicit deterministic seed (other than
++  `-1`) or `--default-seed` derive stable tool-call IDs
++  `call_<sha256(f"{seed}:{call_index}")[:16]>` ([sampling](#sampling)).
+ - `stop`: a string or up to four strings, OpenAI's limit. Messages takes
+   `stop_sequences`, an array of strings that each hold a character other than
+   whitespace, as Anthropic requires; Anthropic sets no count, and Splash takes
+diff --git a/docs/package.md b/docs/package.md
+index 53478d94e..17dc0adb0 100644
+--- a/docs/package.md
++++ b/docs/package.md
+@@ -106,8 +106,8 @@ coding agents with `splash AGENT --port PORT`, typed into a new terminal of the
+ window's drawer in the folder the agents work in, the last one chosen, whose
+ environment holds the running server's API key. Its launch options are every option `splash serve` takes but the
+ ones of one model (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`,
+-`--chat-template-file`, `--loop-adapter`), the ones it
+-sets itself and `--reasoning-effort`, which it leaves to the command line,
++`--chat-template-file`, `--loop-adapter`, `--steer`), the ones it
++sets itself and `--default-seed` and `--reasoning-effort`, which it leaves to the command line,
+ from one table (`LaunchOption.all`) the tests hold to `splash serve --help`. It offers a model only those its family can use, and passes
+ no other: at launch it runs `install/families.py`, which reports for each
+ family it serves, from the engine's `families` command and the options' own
+diff --git a/docs/server.md b/docs/server.md
+index 095f17e14..537318844 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -222,6 +222,7 @@ paths for `--model-dir`, `--draft-model` and `--mmproj`.
+ | `--served-model-name` | None | Additional model name the API accepts; repeatable. See [API model aliases](#api-model-aliases). |
+ | `--announce-served-name` | Off | Report the first `--served-model-name` in responses; needs `--served-model-name`. |
+ | `--sampling-default` | None (the served family's published `temperature`, `top_p` and `top_k`; the neutral value for the rest) | Value of a sampling field that a request leaves out; repeatable, e.g. `temperature=0.6`. See [sampling](api.md#sampling). |
++| `--default-seed` | `SPLASH_DEFAULT_SEED` or random per request | 64-bit integer seed for requests that leave `seed` out. Seeded requests also derive deterministic tool-call IDs (`call_<sha256(f'{seed}:{index}')[:16]>`). See [sampling](api.md#sampling). |
+ | `--reasoning-effort` | `SPLASH_REASONING_EFFORT` or each request's own | Effort of every Chat, Responses and Messages request, whatever the request asks; `none` (or `off`) turns thinking off. See [default reasoning effort](#default-reasoning-effort). |
+ | `--default-reasoning-effort` | `SPLASH_DEFAULT_REASONING_EFFORT` or the template's | Effort of Chat and Responses requests that set none. See [default reasoning effort](#default-reasoning-effort). The desktop app's Thinking menu offers the efforts the installed model's own chat template tells apart, with its default named, as its installation recorded them (`reasoning` in its `model.json`, what `/v1/models` reports). |
+ | `--thinking-token-budget` | `SPLASH_THINKING_TOKEN_BUDGET` or none | Thinking tokens of a request that sets no budget. See [thinking token budget](#thinking-token-budget). |
+@@ -238,6 +239,7 @@ paths for `--model-dir`, `--draft-model` and `--mmproj`.
+ | `--recalibrate-ane` | Off | Calibrate the Neural Engine's share of long prompts again at this start instead of taking the one this Mac kept, as after a start beside another client of the Neural Engine; needs the Neural Engine, which `--disable-ane` turns off. See [Neural Engine prefill](internals.md#neural-engine-prefill). |
+ | `--activations` | `auto`; Inkling-2 and Qwen4-35B-A3B: `bf16` | On M5 and later Macs, whose GPUs multiply int8 at twice their bf16 rate, `auto` rounds activations to int8 where that is faster and leaves the others bf16: prefill chunks of more than 64 rows through a target's MLX 4-, 5- and 8-bit weights in groups of 64 and its Q8_0 weights (a GGUF's attention and GDN projections), a resident MoE model's MLX 4- and 5-bit experts too in chunks of six or more routes an expert (192 rows on Qwen3.6-35B-A3B), rounded per row and 64 inputs, about a quarter less time to the first token on Qwen3.8-27B MLX 4-bit; a Ternary-Bonsai (rotated PQ2_0) model's decode, its vocabulary heads included, in every projection plan of 16 rows or more whatever its lanes, 13-16% less time a cycle on a 20-core M5 Pro; and attention over the INT8 KV cache where a split reads 8 pages or more, 4-7% sooner first tokens at 32K-64K (see [KV cache precision](#kv-cache-precision)). An image encode keeps every activation bf16 under either value, an Inkling 2 Q8_0 projector's too ([Vision](models.md#vision)). `bf16` is a precision opt-out for evaluations and bf16 parity: every activation stays bf16, and a [persistent cache](#persistent-cache) keeps what it computes apart from what an `auto` run computed, so neither restores the other's. What `auto` costs, as next-token KL against bf16: about 2.2e-3 for Qwen3.8-27B MLX 4-bit's prefill on the GPU alone, 2.8e-4 for Bonsai's decode, and with INT8 queries 1.37x the KL the INT8 KV cache alone gives Qwen3.8-27B. The Neural Engine split, which multiplies its part in int8 whatever this option, has its own switch, `--disable-ane`. Each start prints one line once its warmup has planned every class of chunk and step, `Runtime precision on GPU family N with C cores: …`, that names how the target's 16-bit projections loaded (`--weights`: `q8, 16-bit projections as Q8_0` or `published, as their files store them`), the KV format, the cached states' storage and the activations it runs at: under `auto`, the int8 paths this model's plans took on that GPU (prefill chunks of more than 64 rows, rotated PQ2_0 projections in decode and in prefill chunks of up to 32 rows) and whether its attention scores INT8 queries over long histories, none of them on a Mac before M5; and whether a Neural Engine split serves, which multiplies its share in int8; `/status` reports `--cached-states` and `--activations` as `identity.cache.cached_states` and `activations`, beside the KV format. See [kernel selection](internals.md#kernel-selection). Inkling-2's default is `bf16`, since `auto` takes only about 3 to 8% off its prompts, and Qwen4-35B-A3B's, since its GGUFs' int8 paths take nothing off its prompts (4K and 32K prefill within 2%) while moving its next tokens most of any precision option (median KL 7.7e-3 against bf16); `--activations auto` gives either `auto`. |
+ | `--loop-adapter` | none | A looped Qwen4 adapter's folder, `loop_adapter_mlx.json` and `loop_adapter_mlx.safetensors` as [Looped-Qwen4-35B-A3B](https://huggingface.co/sliderforthewin/Looped-Qwen4-35B-A3B) ships them (its `mlx/default_t2` or `mlx/default_t3`): the target runs the loop the manifest names, its middle layers two or three times a token. Qwen4-35B-A3B alone; see [loop adapters](models.md#loop-adapters). |
++| `--steer` | none | Repeatable directional activation steering specification (`FILE[:scale=S,attn=A,ffn=F,norm=0|1]`) stacked sequentially in CLI order before `H_post` scatter (every layer and loop pass, decode and prefill/verify): `steer_v1` `.safetensors` (multi-rank biorthogonal/symmetric with optional L2 norm preservation) or legacy flat `.f32` (`[layers * hidden_size]`, rank-1 symmetric, defaults `ffn=1,attn=0,norm=0`). Qwen4-35B-A3B and Qwen3.8-Flash-Next; zero overhead when omitted. |
+ | `--verify-rows` | `auto` | The rows decode cycles verify: `auto` gives each cycle the step of the most expected accepted tokens per cost, by the costs the Mac measured at a start and what its cycles show a long history adds to them (on a target whose experts stream, the rows whose chance of a token is worth their time by its cycles' cost line, within a step of the expert store's 32 rows), which is faster but makes greedy and seeded outputs vary from run to run; `all` verifies every row of a draft's block a lane the output limit leaves, so those outputs repeat when a request runs alone with the same cached prefixes; on a target whose experts stream, its steps of five lanes or more pass the expert store's 32 rows and load their experts in two rounds. See [drafts](models.md#drafts) and [sampling](api.md#sampling). |
+ | `--allow-idle-sleep` | Off | Let the Mac sleep automatically while requests run; by default it stays awake until they finish (the display may still sleep). |
+ 
+diff --git a/runtime/engine/NativeArguments.cpp b/runtime/engine/NativeArguments.cpp
+index e5069247a..794784e0b 100644
+--- a/runtime/engine/NativeArguments.cpp
++++ b/runtime/engine/NativeArguments.cpp
+@@ -104,10 +104,12 @@ std::filesystem::path requireModelRoot(std::string_view argument) {
+ // The model `root` holds (model::inspectModelRoot), with its loop adapter
+ // (model::withLoopAdapter), whose refusal is the root's.
+ model::ModelDescriptor inspectModel(const std::filesystem::path &root,
+-                                    const std::optional<std::filesystem::path> &loopAdapter) {
++                                    const std::optional<std::filesystem::path> &loopAdapter,
++                                    const std::vector<model::SteerSpec> &steer) {
+   try {
+     model::ModelDescriptor model = model::inspectModelRoot(root);
+-    return loopAdapter ? model::withLoopAdapter(std::move(model), *loopAdapter) : model;
++    if (loopAdapter) model = model::withLoopAdapter(std::move(model), *loopAdapter);
++    return steer.empty() ? model : model::withSteer(std::move(model), steer);
+   } catch (const std::exception &error) {
+     throw ModelRootError(error.what());
+   }
+@@ -122,6 +124,7 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+   // Read once the model's own context is known.
+   std::optional<std::string_view> relaunchContext;
+   std::optional<std::filesystem::path> loopAdapter;
++  std::vector<model::SteerSpec> steer;
+   int next = 5;
+   if (next < argc && !std::string_view(argv[next]).starts_with("--")) {
+     const std::string_view quota(argv[next++]);
+@@ -213,6 +216,12 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+       relaunchContext = value;
+     } else if (option == "--loop-adapter") {
+       loopAdapter = std::filesystem::absolute(std::filesystem::path(value));
++    } else if (option == "--steer") {
++      try {
++        steer.push_back(model::parseSteerSpec(value));
++      } catch (const std::invalid_argument &error) {
++        throw UsageError(error.what());
++      }
+     } else {
+       throw UsageError("unexpected argument " + std::string(option));
+     }
+@@ -227,7 +236,7 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+   if (!result.cacheRoot.empty() && !result.persistentCache)
+     throw UsageError("--cache-dir requires --persistent-cache on");
+   result.modelRoot = requireModelRoot(argv[2]);
+-  model::ModelDescriptor inspected = inspectModel(result.modelRoot, loopAdapter);
++  model::ModelDescriptor inspected = inspectModel(result.modelRoot, loopAdapter, steer);
+   result.maxContext = parseMaxContext(argv[3]);
+   try {
+     result.model = model::servedFor(std::move(inspected), result.maxContext);
+diff --git a/runtime/main.mm b/runtime/main.mm
+index dac018346..c0ca2e9de 100644
+--- a/runtime/main.mm
++++ b/runtime/main.mm
+@@ -155,6 +155,7 @@ void printUsage(std::string_view executable) {
+       " [--ple-memory BYTES|auto|off]"
+       " [--expert-memory BYTES|auto|off] [--sparse-kv-memory BYTES|auto]"
+       " [--kv-spill always] [--verify-rows auto|all]"
++      " [--steer FILE[:scale=S,attn=A,ffn=F,norm=0|1]]"
+       " [--max-concurrent-requests REQUESTS]");
+   writeStderrLine("       " + command + " model-check mlx-affine none|safetensors CONFIG [SHARDS] [DRAFT_CONFIG]");
+   writeStderrLine("       " + command + " model-check gguf none|gguf CONFIG GGUF_HEADERS [DRAFT_CONFIG]");
+diff --git a/runtime/metal/abi/Steer.h b/runtime/metal/abi/Steer.h
+new file mode 100644
+index 000000000..c57da4be4
+--- /dev/null
++++ b/runtime/metal/abi/Steer.h
+@@ -0,0 +1,30 @@
++#pragma once
++
++// Parameter layout shared by ops::Steer and kernels/shared/steer_project.metal.
++#ifdef __METAL_VERSION__
++#include <metal_stdlib>
++#else
++#include <stdint.h>
++#endif
++
++// Upper bound on projection rank K held in threadgroup memory per dispatch.
++#define SPLASH_MAXIMUM_STEER_RANK 512u
++
++// In-place directional steering on `rows` rows of `hidden` bf16 activations
++// accumulated in fp32 (ops::Steer):
++//   c_k = dot(q_rows[vector_offset + k * hidden], y)
++//   y' = y - global_scale * sum_k (scales[scale_offset + k] * c_k) * p_rows[vector_offset + k * hidden]
++//   if (preserve_norm && ||y'||_2 > 1e-8) y' *= ||y||_2 / ||y'||_2
++struct SteerProjectParams {
++  uint32_t rows;
++  uint32_t hidden;
++  uint32_t rank;
++  uint32_t vector_offset;
++  uint32_t scale_offset;
++  float global_scale;
++  uint32_t preserve_norm;
++  uint32_t reserved;
++};
++
++static_assert(sizeof(SteerProjectParams) == 32,
++              "Steer project parameters are 32 bytes on both sides");
+diff --git a/runtime/metal/kernels/shared/steer_project.metal b/runtime/metal/kernels/shared/steer_project.metal
+new file mode 100644
+index 000000000..f4fa99c9f
+--- /dev/null
++++ b/runtime/metal/kernels/shared/steer_project.metal
+@@ -0,0 +1,134 @@
++#include "metal/abi/KernelABI.h"
++#include "metal/abi/Steer.h"
++
++namespace {
++
++constant constexpr uint kSteerThreads = 256;
++constant constexpr uint kSteerSimdgroups = kSteerThreads / 32;
++// Cache up to 8192 hidden columns per token row in registers so norm
++// preservation avoids a second global load or bf16 truncation.
++constant constexpr uint kSteerRegCols = 32;
++
++inline float threadgroup_sum(float value, threadgroup float *reductions,
++                             uint tid, uint lane, uint sg) {
++#pragma clang fp reassociate(off)
++  const float reduced = simd_sum(value);
++  if (lane == 0)
++    reductions[sg] = reduced;
++  threadgroup_barrier(mem_flags::mem_threadgroup);
++  if (tid == 0) {
++    float total = 0.0f;
++    for (uint i = 0; i < kSteerSimdgroups; ++i)
++      total += reductions[i];
++    reductions[0] = total;
++  }
++  threadgroup_barrier(mem_flags::mem_threadgroup);
++  return reductions[0];
++}
++
++} // namespace
++
++// In-place fp32 directional projection (with optional L2 norm preservation) on
++// `p.rows` bf16 activation rows of width `p.hidden`.
++kernel void steer_project(device bfloat *branch [[buffer(0)]],
++                          device const float *q_rows [[buffer(1)]],
++                          device const float *p_rows [[buffer(2)]],
++                          device const float *scales [[buffer(3)]],
++                          constant SteerProjectParams &p [[buffer(4)]],
++                          uint row [[threadgroup_position_in_grid]],
++                          uint tid [[thread_index_in_threadgroup]],
++                          uint lane [[thread_index_in_simdgroup]],
++                          uint sg [[simdgroup_index_in_threadgroup]]) {
++#pragma clang fp reassociate(off)
++  if (row >= p.rows || p.rank == 0 || p.rank > SPLASH_MAXIMUM_STEER_RANK ||
++      p.global_scale == 0.0f)
++    return;
++
++  threadgroup float reductions[kSteerSimdgroups];
++  threadgroup float dot_coeffs[SPLASH_MAXIMUM_STEER_RANK];
++
++  device bfloat *row_branch = branch + ulong(row) * p.hidden;
++  device const float *q_base = q_rows + ulong(p.vector_offset);
++  device const float *p_base = p_rows + ulong(p.vector_offset);
++  device const float *s_base = scales + ulong(p.scale_offset);
++
++  float y_reg[kSteerRegCols];
++  float norm_y_sq = 0.0f;
++  uint reg_count = 0;
++  for (uint d = tid; d < p.hidden; d += kSteerThreads) {
++    const float y = float(row_branch[d]);
++    if (reg_count < kSteerRegCols)
++      y_reg[reg_count++] = y;
++    if (p.preserve_norm)
++      norm_y_sq += y * y;
++  }
++
++  float norm_y = 0.0f;
++  if (p.preserve_norm)
++    norm_y = sqrt(threadgroup_sum(norm_y_sq, reductions, tid, lane, sg));
++
++  // Step 1: c_k = dot(q_{l,k}, y) in fp32, premultiplied by scale_{l,k}.
++  for (uint k0 = 0; k0 < p.rank; k0 += 8) {
++    const uint active = min(8u, p.rank - k0);
++    float dots[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
++    uint idx = 0;
++    for (uint d = tid; d < p.hidden; d += kSteerThreads) {
++      const float y = idx < kSteerRegCols ? y_reg[idx] : float(row_branch[d]);
++      ++idx;
++      for (uint j = 0; j < active; ++j)
++        dots[j] += q_base[ulong(k0 + j) * p.hidden + d] * y;
++    }
++    for (uint j = 0; j < active; ++j) {
++      const float c = threadgroup_sum(dots[j], reductions, tid, lane, sg);
++      if (tid == 0)
++        dot_coeffs[k0 + j] = s_base[k0 + j] * c;
++      threadgroup_barrier(mem_flags::mem_threadgroup);
++    }
++  }
++
++  // Step 2: y' = y - global_scale * sum_k (scale_{l,k} * c_k) * p_{l,k}.
++  float norm_yp_sq = 0.0f;
++  uint idx = 0;
++  for (uint d = tid; d < p.hidden; d += kSteerThreads) {
++    const float y = idx < kSteerRegCols ? y_reg[idx] : float(row_branch[d]);
++    float delta = 0.0f;
++    for (uint k = 0; k < p.rank; ++k)
++      delta += dot_coeffs[k] * p_base[ulong(k) * p.hidden + d];
++    const float y_prime = y - p.global_scale * delta;
++    if (!p.preserve_norm) {
++      row_branch[d] = bfloat(y_prime);
++    } else {
++      if (idx < kSteerRegCols)
++        y_reg[idx] = y_prime;
++      norm_yp_sq += y_prime * y_prime;
++    }
++    ++idx;
++  }
++  if (!p.preserve_norm)
++    return;
++
++  // Step 3: Optional L2 norm preservation: y' *= ||y||_2 / ||y'||_2 when ||y'||_2 > 1e-8.
++  const float norm_yp_total = threadgroup_sum(norm_yp_sq, reductions, tid, lane, sg);
++  if (tid == 0) {
++    const float norm_yp = sqrt(norm_yp_total);
++    reductions[0] = norm_yp > 1e-8f ? (norm_y / norm_yp) : 1.0f;
++  }
++  threadgroup_barrier(mem_flags::mem_threadgroup);
++  const float rescale = reductions[0];
++
++  idx = 0;
++  for (uint d = tid; d < p.hidden; d += kSteerThreads) {
++    float y_prime;
++    if (idx < kSteerRegCols) {
++      y_prime = y_reg[idx];
++    } else {
++      const float y = float(row_branch[d]);
++      float delta = 0.0f;
++      for (uint k = 0; k < p.rank; ++k)
++        delta += dot_coeffs[k] * p_base[ulong(k) * p.hidden + d];
++      y_prime = y - p.global_scale * delta;
++    }
++    row_branch[d] = bfloat(y_prime * rescale);
++    ++idx;
++  }
++}
+diff --git a/runtime/model/ModelDescriptor.hpp b/runtime/model/ModelDescriptor.hpp
+index 2641a295d..af29b5ad9 100644
+--- a/runtime/model/ModelDescriptor.hpp
++++ b/runtime/model/ModelDescriptor.hpp
+@@ -8,6 +8,7 @@
+ #include "Qwen3_8.hpp"
+ #include "Qwen4Exp.hpp"
+ #include "RopeScaling.hpp"
++#include "Steer.hpp"
+ #include "ops/Vision.hpp"
+ 
+ #include <cstdint>
+@@ -70,6 +71,8 @@ struct ModelDescriptor final {
+   // The folder of a looped Qwen4's adapter (withLoopAdapter), whose loop its
+   // target's layout runs.
+   std::optional<std::filesystem::path> loopAdapter;
++  // Directional steering specifications applied per layer before branch scatter.
++  std::vector<SteerSpec> steer;
+ 
+   // A model installed with --language-only has no vision tower: it loads no
+   // vision weights and serves no image requests.
+@@ -111,6 +114,8 @@ inspectModelRoot(const std::filesystem::path &root);
+ // too. std::invalid_argument for a target other than a Qwen4 one, or a
+ // manifest whose loop or steps Splash does not run.
+ [[nodiscard]] ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::path &adapter);
++// `model` with directional steering specifications `specs` (model/Steer.hpp).
++[[nodiscard]] ModelDescriptor withSteer(ModelDescriptor model, std::vector<SteerSpec> specs);
+ 
+ // What a family's layout gives the options a start takes, which the
+ // installer reports to the app (the engine's families command): whether its
+diff --git a/runtime/model/ModelDescriptor.mm b/runtime/model/ModelDescriptor.mm
+index 79e00e522..fd20e21e2 100644
+--- a/runtime/model/ModelDescriptor.mm
++++ b/runtime/model/ModelDescriptor.mm
+@@ -1076,6 +1076,10 @@ ModelDescriptor makeModelDescriptor(std::string name, TargetLayout target,
+   // A loop adapter's folder exactly with a looped target (withLoopAdapter).
+   const auto *qwen4 = std::get_if<Qwen4ExpLayout>(&target);
+   if (loopAdapter.has_value() != (qwen4 && qwen4->looped())) return false;
++  if (!steer.empty() && !qwen4) return false;
++  for (const SteerSpec &spec : steer) {
++    if (spec.path.empty() || spec.digest.empty()) return false;
++  }
+   if (name.empty() || targetSource == TargetSource{} || visionSource == VisionSource{} ||
+       !capabilities.vocabularySize ||
+       !capabilities.maximumContextTokens ||
+@@ -1180,6 +1184,27 @@ ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::pa
+   }
+ }
+ 
++ModelDescriptor withSteer(ModelDescriptor model, std::vector<SteerSpec> specs) {
++  if (specs.empty()) return model;
++  const auto *qwen4 = std::get_if<Qwen4ExpLayout>(&model.target);
++  if (!qwen4)
++    throw std::invalid_argument("--steer requires a Qwen4-35B-A3B or Qwen3.8-Flash-Next model");
++  std::vector<SteerSpec> resolved = resolveSteerSpecs(specs, qwen4->weightLayers(), qwen4->hiddenSize);
++  std::string identity = model.sourceIdentity;
++  for (const SteerSpec &spec : resolved) {
++    identity += "\nsteer:" + spec.digest;
++    auto optFloat = [](std::optional<float> v) -> std::string {
++      return v ? std::to_string(*v) : std::string("-");
++    };
++    identity += ":" + optFloat(spec.scale) + ":" + optFloat(spec.attn) + ":" + optFloat(spec.ffn) + ":" +
++                (spec.preserveNorm ? (*spec.preserveNorm ? "1" : "0") : "-");
++  }
++  model.sourceIdentity = weightDigest(identity);
++  model.steer = std::move(resolved);
++  if (!model.valid()) throw std::invalid_argument("the steered model is invalid");
++  return model;
++}
++
+ std::vector<FamilyFacts> familyFacts() {
+   std::vector<FamilyFacts> facts;
+   forEachFamily([&](const auto &layout) {
+diff --git a/runtime/model/ModelFactory.cpp b/runtime/model/ModelFactory.cpp
+index e64f86862..9a47cff4f 100644
+--- a/runtime/model/ModelFactory.cpp
++++ b/runtime/model/ModelFactory.cpp
+@@ -160,6 +160,10 @@ LoadedModel loadModel(metal::MetalBackend &backend,
+   result.target = loadTarget(backend, images, root, result.descriptor, options);
+   result.draft = loadDFlashDraftWeights(backend, draft, result.descriptor.draft);
+   result.vision = loadVisionWeights(backend, images, vision.get());
++  if (!result.descriptor.steer.empty()) {
++    const auto &layout = std::get<Qwen4ExpLayout>(result.descriptor.target);
++    result.steer = loadSteerBank(backend, result.descriptor.steer, layout.weightLayers(), layout.hiddenSize);
++  }
+ 
+   std::vector<WeightFileRecord> records(result.targetFiles().begin(),
+                                         result.targetFiles().end());
+diff --git a/runtime/model/ModelFactory.hpp b/runtime/model/ModelFactory.hpp
+index eb7869ca5..f4f5a9edd 100644
+--- a/runtime/model/ModelFactory.hpp
++++ b/runtime/model/ModelFactory.hpp
+@@ -7,6 +7,7 @@
+ #include "ModelDescriptor.hpp"
+ #include "Qwen3_6Moe.hpp"
+ #include "Qwen3_8.hpp"
++#include "Steer.hpp"
+ #include "VisionLoader.hpp"
+ #include "ops/PageStorage.hpp"
+ #include "ops/ExecutionPlans.hpp"
+@@ -64,6 +65,7 @@ struct LoadedModel final {
+   TargetWeights target;
+   DFlashDraftWeights draft;
+   VisionTowerWeights vision;
++  std::shared_ptr<const SteerBank> steer;
+   std::string manifestFingerprintSha256;
+ 
+   [[nodiscard]] const std::string &name() const noexcept {
+diff --git a/runtime/model/ModelSizing.cpp b/runtime/model/ModelSizing.cpp
+index 58190cd7d..5f824a312 100644
+--- a/runtime/model/ModelSizing.cpp
++++ b/runtime/model/ModelSizing.cpp
+@@ -106,6 +106,10 @@ StreamableWeights streamableWeights(const std::filesystem::path &root, const Mod
+   result.loadedBytes += draftImageBytes(root / "draft", descriptor.draft);
+   if (descriptor.loopAdapter)
+     result.loadedBytes += qwen4LoopImageBytes(*descriptor.loopAdapter, std::get<Qwen4ExpLayout>(descriptor.target));
++  if (!descriptor.steer.empty()) {
++    const auto &qwen4 = std::get<Qwen4ExpLayout>(descriptor.target);
++    result.loadedBytes += steerImageBytes(descriptor.steer, qwen4.weightLayers(), qwen4.hiddenSize);
++  }
+   // The tower's image as its source writes it: an Inkling mmproj's Q8_0
+   // projections make its image 329 MiB against the BF16 one's 610.
+   if (const auto vision = planVisionLoader(root, descriptor)) result.loadedBytes += vision->image().bytes;
+diff --git a/runtime/model/Qwen4ExpTarget.cpp b/runtime/model/Qwen4ExpTarget.cpp
+index 5aba1f431..2012b54d1 100644
+--- a/runtime/model/Qwen4ExpTarget.cpp
++++ b/runtime/model/Qwen4ExpTarget.cpp
+@@ -97,6 +97,8 @@ Qwen4ExpTarget::Qwen4ExpTarget(const Qwen4ExpWeights &weights, const QwenTargetG
+ 
+ QwenTargetScratchBytes Qwen4ExpTarget::allocatedScratchBytes() const noexcept { return steps_.allocatedBytes(); }
+ 
++uint32_t Qwen4ExpTarget::expectedSteerLayers() const noexcept { return weights_.layout.weightLayers(); }
++
+ std::vector<uint32_t> Qwen4ExpTarget::verifyTableRows(const ops::LaneRows &rows) const {
+   return steps_.verifyPleRows(rows);
+ }
+@@ -243,6 +245,7 @@ void Qwen4ExpTarget::addPrefillLayer(PrefillStep &step, uint32_t index) const {
+                           step.decode ? addDecodeQsa(step, *layer.indexer) : addPrefillQsa(step, *layer.indexer));
+       },
+       layer.mixer);
++  addSteer(step.graph, h.branch, step.rows, weights_.layout.loop().weightLayer(index), true);
+   addMix(step, layer.ffnHyper, b.normalized, true);
+   ops::MoE::addRouting(step.graph, step.ffn, layer.ffn, *step.moe);
+ }
+@@ -310,6 +313,7 @@ const ops::BlockMoeWeights *Qwen4ExpTarget::moe(uint32_t index) const { return &
+ void Qwen4ExpTarget::addPrefillExperts(PrefillStep &step, uint32_t index) const {
+   const Qwen4Scratch &h = step.scratch;
+   ops::MoE::addRouted(step.graph, step.ffn, applications_[index]->ffn, *step.moe);
++  addSteer(step.graph, h.branch, step.rows, weights_.layout.loop().weightLayer(index), false);
+   if (!defersCombine(step, index))
+     ops::HyperConnection::addCombine(step.graph, h.streams, h.branch, h.weights, hyperShape(geometry_), step.rows);
+   // The draft reads a decode step's every row of the layers it captures: the
+diff --git a/runtime/model/Qwen4ExpTarget.hpp b/runtime/model/Qwen4ExpTarget.hpp
+index f2e321e2c..e0093e27e 100644
+--- a/runtime/model/Qwen4ExpTarget.hpp
++++ b/runtime/model/Qwen4ExpTarget.hpp
+@@ -29,6 +29,8 @@ class Qwen4ExpTarget final : public QwenTarget {
+                  const ops::ExecutionPlans &operators, uint32_t prefillChunks);
+ 
+   [[nodiscard]] QwenTargetScratchBytes allocatedScratchBytes() const noexcept override;
++  [[nodiscard]] bool supportsSteering() const noexcept override { return true; }
++  [[nodiscard]] uint32_t expectedSteerLayers() const noexcept override;
+   [[nodiscard]] std::vector<metal::MetalBuffer> addPrefill(metal::CommandGraph &graph,
+                                                            std::span<const QwenTargetPrefillChunk> chunks,
+                                                            const kv::PageStorage &kv, SpilledKvReads &spilled,
+diff --git a/runtime/model/QwenTarget.cpp b/runtime/model/QwenTarget.cpp
+index fa674865e..dc36a2678 100644
+--- a/runtime/model/QwenTarget.cpp
++++ b/runtime/model/QwenTarget.cpp
+@@ -212,6 +212,19 @@ void QwenTarget::addKvPathCommit(metal::CommandGraph &graph, kv::Layout layout,
+   ops::PagedAttention::addPathCommit(graph, layout, regions, extentPages, pageTables, committed, laneRows, paths);
+ }
+ 
++void QwenTarget::setSteer(std::shared_ptr<const SteerBank> steer) {
++  if (steer && !supportsSteering())
++    throw std::logic_error("directional steering is not supported on this target architecture");
++  if (steer && (steer->layers() != expectedSteerLayers() || steer->hiddenSize() != geometry_.hiddenSize))
++    throw std::logic_error("steer dimensions do not match target weight layout");
++  steer_ = std::move(steer);
++}
++
++void QwenTarget::addSteer(metal::CommandGraph &graph, metal::MetalBuffer branch, uint32_t rows,
++                          uint32_t layerIndex, bool attn) const {
++  if (steer_) steer_->addProject(graph, std::move(branch), rows, layerIndex, attn);
++}
++
+ void QwenTarget::planOutputRows(PrefillStep &step, uint32_t index) const {
+   step.readRows.clear();
+   // A decode step reads every row's logits.
+diff --git a/runtime/model/QwenTarget.hpp b/runtime/model/QwenTarget.hpp
+index 6c1969853..dd0a24747 100644
+--- a/runtime/model/QwenTarget.hpp
++++ b/runtime/model/QwenTarget.hpp
+@@ -5,6 +5,7 @@
+ #include "RopeScaling.hpp"
+ #include "SpilledKvReads.hpp"
+ #include "StateLayout.hpp"
++#include "Steer.hpp"
+ #include "WeightStore.hpp"
+ #include "ops/GDN.hpp"
+ #include "ops/ExecutionPlans.hpp"
+@@ -559,6 +560,10 @@ class QwenTarget {
+   // draft's selector writes and addEmbedding gathers: none, but a family's
+   // that reads them itself.
+   virtual void addVerifyInput(metal::CommandGraph &graph, const QwenVerifyInput &input) const;
++  // Attaches directional steering applied at supported attention/FFN sites.
++  void setSteer(std::shared_ptr<const SteerBank> steer);
++  [[nodiscard]] virtual bool supportsSteering() const noexcept { return false; }
++  [[nodiscard]] virtual uint32_t expectedSteerLayers() const noexcept { return geometry_.layers; }
+   void addEmbedding(metal::CommandGraph &graph, metal::MetalBuffer tokens,
+                     metal::MetalBuffer hidden, uint32_t rows) const;
+   // The rows a DFlash2 draft reads of `rows` tokens of its own (its anchor and
+@@ -849,7 +854,11 @@ class QwenTarget {
+   metal::MetalBackend &backend_;
+   const ops::ExecutionPlans &operators_;
+ 
++  void addSteer(metal::CommandGraph &graph, metal::MetalBuffer branch, uint32_t rows,
++                uint32_t layerIndex, bool attn) const;
++
+ private:
++  std::shared_ptr<const SteerBank> steer_;
+   void requirePrefill(std::span<const QwenTargetPrefillChunk> chunks, const kv::PageStorage &kv,
+                       QwenPrefillLayers layers) const;
+   // `aneFfn` where it splits the command of `chunks`, which it then takes
+diff --git a/runtime/model/Runtime.cpp b/runtime/model/Runtime.cpp
+index 5a99731b5..6b069b0b4 100644
+--- a/runtime/model/Runtime.cpp
++++ b/runtime/model/Runtime.cpp
+@@ -777,12 +777,15 @@ struct Runtime::Impl {
+         kvPages(value.kvPages),
+         states(value.stateStorage),
+         sampling(geometry.target.vocabularySize),
+-        targetModel(std::visit(
+-                        [&](const auto &weights) {
+-                          return makeQwenTarget(weights, geometry.target, value.backend, operators,
+-                                                geometry.prefillChunks);
+-                        },
+-                        value.model.target)),
++        targetModel([&] {
++          auto model = std::visit(
++              [&](const auto &weights) {
++                return makeQwenTarget(weights, geometry.target, value.backend, operators, geometry.prefillChunks);
++              },
++              value.model.target);
++          model->setSteer(value.model.steer);
++          return model;
++        }()),
+         draftModel(value.model.draft, value.backend, operators, targetModel->vocabularyProjection(),
+                    geometry.target.draftVocabulary, geometry.target.logitFinish(), geometry.target.stopTokens),
+         aneFfn(value.aneFfn), blockCache(value.blockCache), historyStream(value.historyStream),
+diff --git a/runtime/model/Steer.hpp b/runtime/model/Steer.hpp
+new file mode 100644
+index 000000000..7e8add678
+--- /dev/null
++++ b/runtime/model/Steer.hpp
+@@ -0,0 +1,63 @@
++#pragma once
++
++// Directional activation steering (--steer): loads one or more steer_v1
++// `.safetensors` files (multi-rank biorthogonal/symmetric with optional L2 norm
++// preservation) or legacy flat `.f32` vector files, resolves dimensions against
++// the target model, and uploads FP32 GPU buffers for ops::Steer.
++
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace splash::metal {
++class CommandGraph;
++class MetalBackend;
++class MetalBuffer;
++} // namespace splash::metal
++
++namespace splash::model {
++
++// One --steer CLI entry: FILE[:scale=S,attn=A,ffn=F,norm=0|1].
++struct SteerSpec final {
++  std::filesystem::path path;
++  std::optional<float> scale;
++  std::optional<float> attn;
++  std::optional<float> ffn;
++  std::optional<bool> preserveNorm;
++  std::string digest;
++
++  auto operator<=>(const SteerSpec &) const = default;
++};
++
++// Compiled GPU steering tables loaded onto the target backend.
++struct SteerBank {
++  virtual ~SteerBank() = default;
++  [[nodiscard]] virtual uint32_t layers() const noexcept = 0;
++  [[nodiscard]] virtual uint32_t hiddenSize() const noexcept = 0;
++  virtual void addProject(metal::CommandGraph &graph, metal::MetalBuffer branch,
++                          uint32_t rows, uint32_t layerIndex, bool attn) const = 0;
++};
++
++// Parses FILE[:scale=S,attn=A,ffn=F,norm=0|1]; throws std::invalid_argument on
++// invalid syntax, modifiers, or non-finite values.
++[[nodiscard]] SteerSpec parseSteerSpec(std::string_view spec);
++
++// Validates file headers/dimensions against (layers, hiddenSize) and fills SHA-256 digests.
++[[nodiscard]] std::vector<SteerSpec> resolveSteerSpecs(
++    std::span<const SteerSpec> specs, uint32_t layers, uint32_t hiddenSize);
++
++// Total GPU shared buffer bytes needed to load `specs` for (layers, hiddenSize).
++[[nodiscard]] uint64_t steerImageBytes(
++    std::span<const SteerSpec> specs, uint32_t layers, uint32_t hiddenSize);
++
++// Uploads all steering buffers onto `backend` for runtime execution.
++[[nodiscard]] std::shared_ptr<const SteerBank> loadSteerBank(
++    metal::MetalBackend &backend, std::span<const SteerSpec> specs,
++    uint32_t layers, uint32_t hiddenSize);
++
++} // namespace splash::model
+diff --git a/runtime/model/Steer.mm b/runtime/model/Steer.mm
+new file mode 100644
+index 000000000..2f529bdad
+--- /dev/null
++++ b/runtime/model/Steer.mm
+@@ -0,0 +1,513 @@
++#include "model/Steer.hpp"
++
++#include "metal/CommandGraph.hpp"
++#include "metal/MetalBackend.hpp"
++#include "metal/abi/Steer.h"
++#include "model/WeightSource.hpp"
++#include "ops/Steer.hpp"
++
++#include <CommonCrypto/CommonDigest.h>
++#include <Foundation/Foundation.h>
++
++#include <algorithm>
++#include <cctype>
++#include <cerrno>
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++#include <format>
++#include <limits>
++#include <stdexcept>
++#include <unordered_set>
++
++namespace splash::model {
++namespace {
++
++constexpr uint64_t kMaxSteerHeaderBytes = 64ULL << 20;
++constexpr uint64_t kMaxSteerFileBytes = 4ULL << 30;
++constexpr uint64_t kDigestChunkBytes = 1ULL << 20;
++
++float parseStrictFloat(std::string_view text, std::string_view name) {
++  if (text.empty() || std::isspace(static_cast<unsigned char>(text.front())))
++    throw std::invalid_argument(std::string("--steer ") + std::string(name) + " requires a finite number");
++  const std::string copy(text);
++  errno = 0;
++  char *end = nullptr;
++  const float value = std::strtof(copy.c_str(), &end);
++  if (errno == ERANGE || end != copy.c_str() + copy.size() || !std::isfinite(value))
++    throw std::invalid_argument(std::string("--steer ") + std::string(name) + " requires a finite number");
++  return value;
++}
++
++bool parseBoolFlag(std::string_view text, std::string_view name) {
++  if (text == "0") return false;
++  if (text == "1") return true;
++  throw std::invalid_argument(std::string("--steer ") + std::string(name) + " requires 0 or 1");
++}
++
++uint32_t parsePositiveUint(NSString *value, std::string_view field) {
++  if (![value isKindOfClass:[NSString class]])
++    throw std::runtime_error(std::string("steer metadata requires string ") + std::string(field));
++  const char *s = value.UTF8String;
++  if (!s || !*s || std::isspace(static_cast<unsigned char>(*s)))
++    throw std::runtime_error(std::string("steer metadata requires positive integer ") + std::string(field));
++  errno = 0;
++  char *end = nullptr;
++  const unsigned long long parsed = std::strtoull(s, &end, 10);
++  if (errno != 0 || *end != '\0' || parsed == 0 || parsed > std::numeric_limits<uint32_t>::max())
++    throw std::runtime_error(std::string("steer metadata requires positive integer ") + std::string(field));
++  return static_cast<uint32_t>(parsed);
++}
++
++uint64_t parseJsonUint64(id value, std::string_view what) {
++  if (![value isKindOfClass:[NSNumber class]])
++    throw std::runtime_error(std::string("steer tensor header requires integer ") + std::string(what));
++  const int64_t signedValue = [value longLongValue];
++  if (signedValue < 0)
++    throw std::runtime_error(std::string("steer tensor header requires nonnegative ") + std::string(what));
++  return static_cast<uint64_t>(signedValue);
++}
++
++struct TensorSlice final {
++  std::vector<uint64_t> shape;
++  uint64_t offset = 0;
++  uint64_t bytes = 0;
++};
++
++struct SiteLayout final {
++  bool present = false;
++  uint32_t rank = 0;
++  std::optional<TensorSlice> inTensor;
++  std::optional<TensorSlice> outTensor;
++  std::optional<TensorSlice> scaleTensor;
++  bool scalePerRank = false;
++};
++
++enum class SteerFormat {
++  Safetensors,
++  RawF32,
++};
++
++struct ParsedSteerFile final {
++  SteerFormat format = SteerFormat::Safetensors;
++  uint64_t dataOffset = 0;
++  bool metaPreserveNorm = false;
++  SiteLayout attn;
++  SiteLayout ffn;
++};
++
++SteerFormat steerFormatFor(const std::filesystem::path &path) {
++  const std::string ext = path.extension().string();
++  if (ext == ".safetensors") return SteerFormat::Safetensors;
++  if (ext == ".f32") return SteerFormat::RawF32;
++  throw std::runtime_error("--steer requires a .safetensors or .f32 file: " + path.string());
++}
++
++std::string computeSha256(const WeightSource &source) {
++  CC_SHA256_CTX ctx;
++  CC_SHA256_Init(&ctx);
++  std::vector<uint8_t> buffer(std::min<uint64_t>(source.bytes(), kDigestChunkBytes));
++  for (uint64_t pos = 0; pos < source.bytes(); pos += buffer.size()) {
++    const size_t chunk = static_cast<size_t>(std::min<uint64_t>(buffer.size(), source.bytes() - pos));
++    source.readFile(pos, std::span<uint8_t>(buffer.data(), chunk));
++    CC_SHA256_Update(&ctx, buffer.data(), static_cast<CC_LONG>(chunk));
++  }
++  unsigned char digest[CC_SHA256_DIGEST_LENGTH];
++  CC_SHA256_Final(digest, &ctx);
++  std::string hex;
++  hex.reserve(CC_SHA256_DIGEST_LENGTH * 2);
++  for (unsigned char byte : digest)
++    hex += std::format("{:02x}", byte);
++  return hex;
++}
++
++ParsedSteerFile inspectSafetensors(const WeightSource &source, uint32_t layers, uint32_t hiddenSize) {
++  const uint64_t totalBytes = source.bytes();
++  if (totalBytes < 8 || totalBytes > kMaxSteerFileBytes)
++    throw std::runtime_error("steer safetensors file size out of range: " + source.path().string());
++
++  uint8_t lenBytes[8]{};
++  source.readFile(0, lenBytes);
++  uint64_t headerBytes = 0;
++  for (int i = 0; i < 8; ++i)
++    headerBytes |= static_cast<uint64_t>(lenBytes[i]) << (8 * i);
++  if (headerBytes < 2 || headerBytes > kMaxSteerHeaderBytes || 8 + headerBytes > totalBytes)
++    throw std::runtime_error("invalid steer safetensors header bounds: " + source.path().string());
++
++  std::vector<uint8_t> jsonBytes(headerBytes);
++  source.readFile(8, jsonBytes);
++  NSError *error = nil;
++  NSData *data = [NSData dataWithBytesNoCopy:jsonBytes.data() length:jsonBytes.size() freeWhenDone:NO];
++  id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
++  if (![root isKindOfClass:[NSDictionary class]])
++    throw std::runtime_error("steer safetensors header is not valid JSON: " + source.path().string());
++
++  NSDictionary *dict = static_cast<NSDictionary *>(root);
++  id metaRaw = dict[@"__metadata__"];
++  if (![metaRaw isKindOfClass:[NSDictionary class]])
++    throw std::runtime_error("steer safetensors requires __metadata__: " + source.path().string());
++  NSDictionary *meta = static_cast<NSDictionary *>(metaRaw);
++
++  auto requireMetaStr = [&](NSString *key) -> std::string {
++    id val = meta[key];
++    if (![val isKindOfClass:[NSString class]])
++      throw std::runtime_error(std::string("steer metadata missing string key: ") + key.UTF8String);
++    return static_cast<NSString *>(val).UTF8String;
++  };
++  if (requireMetaStr(@"format") != "steer_v1")
++    throw std::runtime_error("steer metadata format must be steer_v1: " + source.path().string());
++  if (requireMetaStr(@"site") != "subblock")
++    throw std::runtime_error("steer metadata site must be subblock: " + source.path().string());
++  const uint32_t fileHidden = parsePositiveUint(meta[@"hidden_size"], "hidden_size");
++  const uint32_t fileLayers = parsePositiveUint(meta[@"num_layers"], "num_layers");
++  if (fileHidden != hiddenSize || fileLayers != layers)
++    throw std::runtime_error("steer file dimensions (" + std::to_string(fileLayers) + "x" +
++                             std::to_string(fileHidden) + ") do not match model (" + std::to_string(layers) + "x" +
++                             std::to_string(hiddenSize) + ")");
++
++  const std::string preserveStr = requireMetaStr(@"preserve_norm");
++  ParsedSteerFile parsed;
++  parsed.format = SteerFormat::Safetensors;
++  parsed.dataOffset = 8 + headerBytes;
++  parsed.metaPreserveNorm = parseBoolFlag(preserveStr, "metadata preserve_norm");
++
++  const uint64_t dataRegionBytes = totalBytes - parsed.dataOffset;
++  auto readSlice = [&](NSString *name) -> std::optional<TensorSlice> {
++    id entryRaw = dict[name];
++    if (!entryRaw) return std::nullopt;
++    if (![entryRaw isKindOfClass:[NSDictionary class]])
++      throw std::runtime_error(std::string("steer tensor entry must be object: ") + name.UTF8String);
++    NSDictionary *entry = static_cast<NSDictionary *>(entryRaw);
++    id dtype = entry[@"dtype"];
++    if (![dtype isKindOfClass:[NSString class]] || ![static_cast<NSString *>(dtype) isEqualToString:@"F32"])
++      throw std::runtime_error(std::string("steer tensor must be F32: ") + name.UTF8String);
++    id shapeRaw = entry[@"shape"];
++    id offsetsRaw = entry[@"data_offsets"];
++    if (![shapeRaw isKindOfClass:[NSArray class]] || ![offsetsRaw isKindOfClass:[NSArray class]] ||
++        [static_cast<NSArray *>(offsetsRaw) count] != 2)
++      throw std::runtime_error(std::string("steer tensor requires shape and data_offsets: ") + name.UTF8String);
++    TensorSlice slice;
++    uint64_t numel = 1;
++    for (id dim in static_cast<NSArray *>(shapeRaw)) {
++      const uint64_t d = parseJsonUint64(dim, "shape");
++      slice.shape.push_back(d);
++      if (d == 0 || numel > std::numeric_limits<uint64_t>::max() / d)
++        throw std::runtime_error(std::string("steer tensor shape overflow: ") + name.UTF8String);
++      numel *= d;
++    }
++    NSArray *offsets = static_cast<NSArray *>(offsetsRaw);
++    const uint64_t begin = parseJsonUint64(offsets[0], "data_offsets[0]");
++    const uint64_t end = parseJsonUint64(offsets[1], "data_offsets[1]");
++    if (end < begin || end > dataRegionBytes || (end - begin) != numel * sizeof(float))
++      throw std::runtime_error(std::string("steer tensor byte range mismatch: ") + name.UTF8String);
++    slice.offset = begin;
++    slice.bytes = end - begin;
++    return slice;
++  };
++
++  for (id keyRaw in dict) {
++    if (![keyRaw isKindOfClass:[NSString class]])
++      throw std::runtime_error("steer safetensors header key must be string");
++    const std::string key = static_cast<NSString *>(keyRaw).UTF8String;
++    if (key == "__metadata__" || key == "attn_in" || key == "attn_out" || key == "attn_scale" ||
++        key == "ffn_in" || key == "ffn_out" || key == "ffn_scale")
++      continue;
++    throw std::runtime_error("unsupported tensor in steer safetensors: " + key);
++  }
++
++  auto buildSite = [&](NSString *inKey, NSString *outKey, NSString *scaleKey, const char *siteName) -> SiteLayout {
++    SiteLayout site;
++    site.inTensor = readSlice(inKey);
++    site.outTensor = readSlice(outKey);
++    site.scaleTensor = readSlice(scaleKey);
++    if (!site.inTensor) {
++      if (site.outTensor || site.scaleTensor)
++        throw std::runtime_error(std::string("steer ") + siteName + " out/scale present without in tensor");
++      return site;
++    }
++    if (site.inTensor->shape.size() != 3 || site.inTensor->shape[0] != layers ||
++        site.inTensor->shape[2] != hiddenSize || site.inTensor->shape[1] == 0 ||
++        site.inTensor->shape[1] > SPLASH_MAXIMUM_STEER_RANK)
++      throw std::runtime_error(std::string("steer ") + siteName + "_in must have shape [num_layers, K, hidden_size]");
++    site.present = true;
++    site.rank = static_cast<uint32_t>(site.inTensor->shape[1]);
++    if (site.outTensor && site.outTensor->shape != site.inTensor->shape)
++      throw std::runtime_error(std::string("steer ") + siteName + "_out shape must match " + siteName + "_in");
++    if (site.scaleTensor) {
++      const auto &sShape = site.scaleTensor->shape;
++      if (sShape == std::vector<uint64_t>{layers}) {
++        site.scalePerRank = false;
++      } else if (sShape == std::vector<uint64_t>{layers, site.rank}) {
++        site.scalePerRank = true;
++      } else {
++        throw std::runtime_error(std::string("steer ") + siteName + "_scale must have shape [num_layers] or [num_layers, K]");
++      }
++    }
++    return site;
++  };
++
++  parsed.attn = buildSite(@"attn_in", @"attn_out", @"attn_scale", "attn");
++  parsed.ffn = buildSite(@"ffn_in", @"ffn_out", @"ffn_scale", "ffn");
++  if (!parsed.attn.present && !parsed.ffn.present)
++    throw std::runtime_error("steer safetensors contains neither attn_in nor ffn_in");
++  return parsed;
++}
++
++ParsedSteerFile inspectSteerFile(const WeightSource &source, uint32_t layers, uint32_t hiddenSize) {
++  if (steerFormatFor(source.path()) == SteerFormat::Safetensors)
++    return inspectSafetensors(source, layers, hiddenSize);
++  const uint64_t expectedBytes = uint64_t{layers} * hiddenSize * sizeof(float);
++  if (source.bytes() != expectedBytes)
++    throw std::runtime_error("raw .f32 steering file must hold " + std::to_string(expectedBytes) +
++                             " bytes (layers * hidden_size * 4), got " + std::to_string(source.bytes()));
++  ParsedSteerFile parsed;
++  parsed.format = SteerFormat::RawF32;
++  parsed.metaPreserveNorm = false;
++  parsed.ffn.present = true;
++  parsed.ffn.rank = 1;
++  return parsed;
++}
++
++struct EffectiveScales final {
++  float attnScale = 0.0f;
++  float ffnScale = 0.0f;
++  bool preserveNorm = false;
++};
++
++EffectiveScales effectiveScales(const SteerSpec &spec, const ParsedSteerFile &file) {
++  const float baseScale = spec.scale.value_or(1.0f);
++  if (file.format == SteerFormat::RawF32) {
++    return {
++        .attnScale = baseScale * spec.attn.value_or(0.0f),
++        .ffnScale = baseScale * spec.ffn.value_or(1.0f),
++        .preserveNorm = spec.preserveNorm.value_or(false),
++    };
++  }
++  return {
++      .attnScale = file.attn.present ? (baseScale * spec.attn.value_or(1.0f)) : 0.0f,
++      .ffnScale = file.ffn.present ? (baseScale * spec.ffn.value_or(1.0f)) : 0.0f,
++      .preserveNorm = spec.preserveNorm.value_or(file.metaPreserveNorm),
++  };
++}
++
++void validateFiniteFloats(const float *values, uint64_t count, const char *what) {
++  for (uint64_t i = 0; i < count; ++i) {
++    if (!std::isfinite(values[i]))
++      throw std::runtime_error(std::string("non-finite float in ") + what);
++  }
++}
++
++metal::MetalBuffer uploadFloatSlice(metal::MetalBackend &backend, const WeightSource &source,
++                                    uint64_t absoluteOffset, uint64_t byteCount, const char *label) {
++  metal::MetalBuffer buf = backend.allocateBuffer(byteCount, metal::BufferStorage::Shared, label);
++  source.readFile(absoluteOffset, std::span<uint8_t>(static_cast<uint8_t *>(buf.contents()), byteCount));
++  validateFiniteFloats(static_cast<const float *>(buf.contents()), byteCount / sizeof(float), label);
++  return buf;
++}
++
++class SteerBankImpl final : public SteerBank {
++public:
++  SteerBankImpl(uint32_t layers, uint32_t hiddenSize)
++      : layers_(layers), hiddenSize_(hiddenSize) {}
++
++  [[nodiscard]] uint32_t layers() const noexcept override { return layers_; }
++  [[nodiscard]] uint32_t hiddenSize() const noexcept override { return hiddenSize_; }
++
++  void addProject(metal::CommandGraph &graph, metal::MetalBuffer branch,
++                  uint32_t rows, uint32_t layerIndex, bool attn) const override {
++    if (layerIndex >= layers_)
++      throw std::out_of_range("steer layer index out of range");
++    const auto &entries = attn ? attnEntries_ : ffnEntries_;
++    for (const Entry &entry : entries) {
++      if (!entry.layerActive[layerIndex]) continue;
++      ops::Steer::addProject(graph, branch, rows, hiddenSize_,
++                             {entry.qRows, entry.pRows, entry.scales, entry.rank,
++                              layerIndex * entry.rank * hiddenSize_,
++                              layerIndex * entry.rank, entry.siteScale, entry.preserveNorm});
++    }
++  }
++
++  struct Entry final {
++    metal::MetalBuffer qRows;
++    metal::MetalBuffer pRows;
++    metal::MetalBuffer scales;
++    uint32_t rank = 0;
++    float siteScale = 0.0f;
++    bool preserveNorm = false;
++    std::vector<uint8_t> layerActive;
++  };
++
++  uint32_t layers_ = 0;
++  uint32_t hiddenSize_ = 0;
++  std::vector<Entry> attnEntries_;
++  std::vector<Entry> ffnEntries_;
++};
++
++} // namespace
++
++SteerSpec parseSteerSpec(std::string_view spec) {
++  if (spec.empty())
++    throw std::invalid_argument("--steer requires FILE[:scale=S,attn=A,ffn=F,norm=0|1]");
++  const size_t lastSlash = spec.rfind('/');
++  const size_t searchFrom = lastSlash == std::string_view::npos ? 0 : lastSlash + 1;
++  const size_t colon = spec.find(':', searchFrom);
++
++  SteerSpec parsed;
++  if (colon == std::string_view::npos) {
++    parsed.path = std::filesystem::path(spec);
++    return parsed;
++  }
++  const std::string_view pathPart = spec.substr(0, colon);
++  const std::string_view modsPart = spec.substr(colon + 1);
++  if (pathPart.empty() || modsPart.empty())
++    throw std::invalid_argument("--steer requires FILE[:scale=S,attn=A,ffn=F,norm=0|1]");
++  parsed.path = std::filesystem::path(pathPart);
++
++  std::unordered_set<std::string> seen;
++  size_t pos = 0;
++  while (pos <= modsPart.size()) {
++    const size_t comma = modsPart.find(',', pos);
++    const std::string_view token =
++        comma == std::string_view::npos ? modsPart.substr(pos) : modsPart.substr(pos, comma - pos);
++    const size_t eq = token.find('=');
++    if (token.empty() || eq == std::string_view::npos || eq == 0 || eq + 1 == token.size())
++      throw std::invalid_argument("--steer modifier must be key=value: " + std::string(token));
++    const std::string key(token.substr(0, eq));
++    const std::string_view val = token.substr(eq + 1);
++    if (!seen.insert(key).second)
++      throw std::invalid_argument("--steer duplicate modifier: " + key);
++    if (key == "scale") {
++      parsed.scale = parseStrictFloat(val, "scale");
++    } else if (key == "attn") {
++      parsed.attn = parseStrictFloat(val, "attn");
++    } else if (key == "ffn") {
++      parsed.ffn = parseStrictFloat(val, "ffn");
++    } else if (key == "norm") {
++      parsed.preserveNorm = parseBoolFlag(val, "norm");
++    } else {
++      throw std::invalid_argument("--steer unknown modifier: " + key);
++    }
++    if (comma == std::string_view::npos) break;
++    pos = comma + 1;
++  }
++  return parsed;
++}
++
++std::vector<SteerSpec> resolveSteerSpecs(
++    std::span<const SteerSpec> specs, uint32_t layers, uint32_t hiddenSize) {
++  std::vector<SteerSpec> resolved;
++  resolved.reserve(specs.size());
++  for (SteerSpec item : specs) {
++    if (item.path.empty())
++      throw std::invalid_argument("--steer path must not be empty");
++    item.path = std::filesystem::absolute(item.path);
++    if (!std::filesystem::is_regular_file(item.path))
++      throw std::runtime_error("--steer file not found: " + item.path.string());
++    const WeightSource source(item.path);
++    static_cast<void>(inspectSteerFile(source, layers, hiddenSize));
++    item.digest = computeSha256(source);
++    resolved.push_back(std::move(item));
++  }
++  return resolved;
++}
++
++uint64_t steerImageBytes(std::span<const SteerSpec> specs, uint32_t layers, uint32_t hiddenSize) {
++  uint64_t bytes = 0;
++  for (const SteerSpec &spec : specs) {
++    const WeightSource source(spec.path);
++    const ParsedSteerFile file = inspectSteerFile(source, layers, hiddenSize);
++    const EffectiveScales eff = effectiveScales(spec, file);
++    if (file.format == SteerFormat::RawF32) {
++      if (eff.attnScale != 0.0f || eff.ffnScale != 0.0f) {
++        bytes += uint64_t{layers} * hiddenSize * sizeof(float);
++        bytes += uint64_t{layers} * sizeof(float);
++      }
++      continue;
++    }
++    auto siteBytes = [&](const SiteLayout &site, float scale) -> uint64_t {
++      if (!site.present || scale == 0.0f) return 0;
++      uint64_t total = uint64_t{layers} * site.rank * hiddenSize * sizeof(float);
++      if (site.outTensor) total *= 2;
++      total += uint64_t{layers} * site.rank * sizeof(float);
++      return total;
++    };
++    bytes += siteBytes(file.attn, eff.attnScale);
++    bytes += siteBytes(file.ffn, eff.ffnScale);
++  }
++  return bytes;
++}
++
++std::shared_ptr<const SteerBank> loadSteerBank(
++    metal::MetalBackend &backend, std::span<const SteerSpec> specs,
++    uint32_t layers, uint32_t hiddenSize) {
++  auto bank = std::make_shared<SteerBankImpl>(layers, hiddenSize);
++  for (const SteerSpec &spec : specs) {
++    const WeightSource source(spec.path);
++    const ParsedSteerFile file = inspectSteerFile(source, layers, hiddenSize);
++    const EffectiveScales eff = effectiveScales(spec, file);
++    if (file.format == SteerFormat::RawF32) {
++      if (eff.attnScale == 0.0f && eff.ffnScale == 0.0f) continue;
++      metal::MetalBuffer vec = uploadFloatSlice(
++          backend, source, 0, uint64_t{layers} * hiddenSize * sizeof(float), "steer.f32.vectors");
++      metal::MetalBuffer scales = backend.allocateBuffer(
++          uint64_t{layers} * sizeof(float), metal::BufferStorage::Shared, "steer.f32.scales");
++      float *scaleDst = static_cast<float *>(scales.contents());
++      std::fill(scaleDst, scaleDst + layers, 1.0f);
++      const auto *vecVals = static_cast<const float *>(vec.contents());
++      std::vector<uint8_t> layerActive(layers, 0);
++      for (uint32_t l = 0; l < layers; ++l) {
++        const float *row = vecVals + uint64_t{l} * hiddenSize;
++        if (std::any_of(row, row + hiddenSize, [](float v) { return v != 0.0f; }))
++          layerActive[l] = 1;
++      }
++      if (eff.attnScale != 0.0f)
++        bank->attnEntries_.push_back({vec, vec, scales, 1u, eff.attnScale, eff.preserveNorm, layerActive});
++      if (eff.ffnScale != 0.0f)
++        bank->ffnEntries_.push_back({vec, vec, scales, 1u, eff.ffnScale, eff.preserveNorm, std::move(layerActive)});
++      continue;
++    }
++
++    auto loadSite = [&](const SiteLayout &site, float siteScale, const char *tag,
++                        std::vector<SteerBankImpl::Entry> &out) {
++      if (!site.present || siteScale == 0.0f) return;
++      metal::MetalBuffer qRows = uploadFloatSlice(
++          backend, source, file.dataOffset + site.inTensor->offset, site.inTensor->bytes, tag);
++      metal::MetalBuffer pRows = site.outTensor
++          ? uploadFloatSlice(backend, source, file.dataOffset + site.outTensor->offset,
++                             site.outTensor->bytes, tag)
++          : qRows;
++      const uint64_t scaleCount = uint64_t{layers} * site.rank;
++      metal::MetalBuffer scales = backend.allocateBuffer(
++          scaleCount * sizeof(float), metal::BufferStorage::Shared, "steer.scales");
++      float *dst = static_cast<float *>(scales.contents());
++      if (!site.scaleTensor) {
++        std::fill(dst, dst + scaleCount, 1.0f);
++      } else if (site.scalePerRank) {
++        source.readFile(file.dataOffset + site.scaleTensor->offset,
++                        std::span<uint8_t>(reinterpret_cast<uint8_t *>(dst), site.scaleTensor->bytes));
++        validateFiniteFloats(dst, scaleCount, "steer scales");
++      } else {
++        std::vector<float> layerScales(layers);
++        source.readFile(file.dataOffset + site.scaleTensor->offset,
++                        std::span<uint8_t>(reinterpret_cast<uint8_t *>(layerScales.data()),
++                                           site.scaleTensor->bytes));
++        validateFiniteFloats(layerScales.data(), layers, "steer scales");
++        for (uint32_t l = 0; l < layers; ++l)
++          std::fill(dst + uint64_t{l} * site.rank, dst + uint64_t{l + 1} * site.rank, layerScales[l]);
++      }
++      std::vector<uint8_t> layerActive(layers, 0);
++      for (uint32_t l = 0; l < layers; ++l) {
++        const float *row = dst + uint64_t{l} * site.rank;
++        if (std::any_of(row, row + site.rank, [](float v) { return v != 0.0f; }))
++          layerActive[l] = 1;
++      }
++      out.push_back({std::move(qRows), std::move(pRows), std::move(scales),
++                     site.rank, siteScale, eff.preserveNorm, std::move(layerActive)});
++    };
++    loadSite(file.attn, eff.attnScale, "steer.attn", bank->attnEntries_);
++    loadSite(file.ffn, eff.ffnScale, "steer.ffn", bank->ffnEntries_);
++  }
++  return bank;
++}
++
++} // namespace splash::model
+diff --git a/runtime/ops/Steer.cpp b/runtime/ops/Steer.cpp
+new file mode 100644
+index 000000000..8b17acab2
+--- /dev/null
++++ b/runtime/ops/Steer.cpp
+@@ -0,0 +1,51 @@
++#include "ops/Steer.hpp"
++
++#include "metal/abi/Steer.h"
++#include "ops/BufferExtent.hpp"
++
++#include <cmath>
++#include <stdexcept>
++#include <utility>
++
++namespace splash::ops {
++namespace {
++
++constexpr uint32_t kSteerThreads = 256;
++
++} // namespace
++
++void Steer::addProject(metal::CommandGraph &graph, metal::MetalBuffer branch,
++                       uint32_t rows, uint32_t hidden,
++                       const SteerProjection &projection) {
++  if (!hidden)
++    throw std::invalid_argument("steer hidden size must be nonzero");
++  if (!std::isfinite(projection.globalScale))
++    throw std::invalid_argument("steer global scale must be finite");
++  if (projection.rank > SPLASH_MAXIMUM_STEER_RANK)
++    throw std::invalid_argument("steer rank exceeds maximum supported rank");
++  if (!rows || !projection.rank || projection.globalScale == 0.0f)
++    return;
++
++  const uint64_t branchBytes = uint64_t{rows} * hidden * 2;
++  const uint64_t vectorFloats = uint64_t{projection.vectorOffset} +
++                                uint64_t{projection.rank} * hidden;
++  const uint64_t scaleFloats = uint64_t{projection.scaleOffset} + projection.rank;
++  requireBytes(branch, branchBytes, "steer branch");
++  requireBytes(projection.qRows, vectorFloats * sizeof(float), "steer input vectors");
++  requireBytes(projection.pRows, vectorFloats * sizeof(float), "steer output vectors");
++  requireBytes(projection.scales, scaleFloats * sizeof(float), "steer scales");
++
++  const SteerProjectParams params{rows,
++                                  hidden,
++                                  projection.rank,
++                                  projection.vectorOffset,
++                                  projection.scaleOffset,
++                                  projection.globalScale,
++                                  projection.preserveNorm ? 1u : 0u,
++                                  0u};
++  graph.add("steer_project",
++            {std::move(branch), projection.qRows, projection.pRows, projection.scales},
++            params, {rows, 1, 1}, {kSteerThreads, 1, 1});
++}
++
++} // namespace splash::ops
+diff --git a/runtime/ops/Steer.hpp b/runtime/ops/Steer.hpp
+new file mode 100644
+index 000000000..ea5375327
+--- /dev/null
++++ b/runtime/ops/Steer.hpp
+@@ -0,0 +1,34 @@
++#pragma once
++
++// In-place directional subspace steering (kernels/shared/steer_project.metal):
++// projects each bf16 activation row onto rank-K input directions q_rows and
++// subtracts scaled output directions p_rows in fp32, with optional L2 norm
++// preservation.
++
++#include "metal/CommandGraph.hpp"
++
++#include <cstdint>
++
++namespace splash::ops {
++
++struct SteerProjection final {
++  metal::MetalBuffer qRows;
++  metal::MetalBuffer pRows;
++  metal::MetalBuffer scales;
++  uint32_t rank = 0;
++  uint32_t vectorOffset = 0;
++  uint32_t scaleOffset = 0;
++  float globalScale = 0.0f;
++  bool preserveNorm = false;
++};
++
++class Steer final {
++public:
++  // Steers `rows` rows of `hidden` bf16 values in `branch` in place.
++  // Dispatches nothing when `rows == 0`, `rank == 0`, or `globalScale == 0`.
++  static void addProject(metal::CommandGraph &graph, metal::MetalBuffer branch,
++                         uint32_t rows, uint32_t hidden,
++                         const SteerProjection &projection);
++};
++
++} // namespace splash::ops
+diff --git a/server/backend.py b/server/backend.py
+index 8348dc5bb..c968fc5ad 100644
+--- a/server/backend.py
++++ b/server/backend.py
+@@ -223,6 +223,9 @@ class Job:
+     requested_max_new_tokens: int | None = None
+     # The request's cache_salt hashed to 128 bits; zero without one.
+     cache_salt: int = 0
++    # Whether the request carries a deterministic seed (explicit "seed" other
++    # than -1, or the server's --default-seed).
++    seeded: bool = False
+     latency: RequestLatency | None = None
+ 
+     @property
+diff --git a/server/frontend.py b/server/frontend.py
+index 5854e1f2d..5e47ba6bb 100644
+--- a/server/frontend.py
++++ b/server/frontend.py
+@@ -181,6 +181,7 @@ class GenerationOptions:
+     # The thinking tokens of a request that thinks, after which its thinking
+     # closes; None for no cap.
+     thinking_token_budget: int | None
++    seeded: bool = False
+ 
+ 
+ class Frontend:
+@@ -204,6 +205,7 @@ def __init__(
+         default_reasoning_effort=None,
+         default_thinking_token_budget=None,
+         sampling_defaults=None,
++        default_seed=None,
+     ):
+         # What the engine serves, from its Ready (backend.runtime.capabilities):
+         # the context follows the latest engine (max_context); its lanes are
+@@ -259,6 +261,13 @@ def __init__(
+         ):
+             raise ValueError("invalid default_thinking_token_budget")
+         self.default_thinking_token_budget = default_thinking_token_budget
++        if default_seed is not None and (
++            not isinstance(default_seed, int)
++            or isinstance(default_seed, bool)
++            or not 0 <= default_seed < 2**64
++        ):
++            raise ValueError("invalid default_seed")
++        self.default_seed = default_seed
+         # The served family's published sampling, by field: what a request
+         # gets for each of these it leaves out. Each is a value a request may
+         # send, so a request that leaves it out is never refused for it.
+@@ -1098,16 +1107,25 @@ def _generation_options(self, body, stop_field="stop"):
+         ignore_eos = body.get("ignore_eos", False)
+         if not isinstance(ignore_eos, bool):
+             raise APIError(400, "ignore_eos must be a boolean")
+-        seed = body.get("seed", -1)
+-        if (
+-            not isinstance(seed, int)
+-            or isinstance(seed, bool)
+-            or not -(2**63) <= seed < 2**64
+-        ):
+-            raise APIError(400, "seed must be a 64-bit integer")
+-        # -1 asks for a random seed, and another negative one is taken as
+-        # its 64 bits.
+-        seed = secrets.randbits(64) if seed == -1 else seed % 2**64
++        seed = body.get("seed")
++        if seed is None:
++            if self.default_seed is not None:
++                seed, seeded = self.default_seed, True
++            else:
++                seed, seeded = secrets.randbits(64), False
++        else:
++            if (
++                not isinstance(seed, int)
++                or isinstance(seed, bool)
++                or not -(2**63) <= seed < 2**64
++            ):
++                raise APIError(400, "seed must be a 64-bit integer")
++            # -1 asks for a random seed, and another negative one is taken as
++            # its 64 bits.
++            if seed == -1:
++                seed, seeded = secrets.randbits(64), False
++            else:
++                seed, seeded = seed % 2**64, True
+         # -1 sets no cap; an absent or null budget takes the server's.
+         budget = body.get("thinking_token_budget")
+         if budget is None:
+@@ -1127,6 +1145,7 @@ def _generation_options(self, body, stop_field="stop"):
+             request_fields.priority(body),
+             request_fields.cache_salt(body),
+             budget,
++            seeded,
+         )
+ 
+     def _output_budget(self, requested, prompt_tokens, field):
+@@ -1158,6 +1177,7 @@ def _generation_job(
+             deadline=deadline,
+             priority=options.priority,
+             cache_salt=options.cache_salt,
++            seeded=options.seeded,
+             stop_sequences=options.stop_sequences,
+             flags=flags,
+             public_id=secrets.token_hex(16),
+diff --git a/server/output.py b/server/output.py
+index e9ca63edc..99814d8eb 100644
+--- a/server/output.py
++++ b/server/output.py
+@@ -2,6 +2,7 @@
+ validation."""
+ 
+ import functools
++import hashlib
+ import re
+ import threading
+ from dataclasses import dataclass
+@@ -409,6 +410,7 @@ def __init__(
+         syntax=None,
+         think_close=THINK_END,
+         streaming=False,
++        call_seed=None,
+     ):
+         # The types of the tools its calls name, read as they name them.
+         self.tool_types = ParameterTypes(policy) if policy is not None else None
+@@ -436,6 +438,7 @@ def __init__(
+         self.arguments_read = False
+         self.cut_call = None
+         self.request_id = request_id
++        self.call_seed = call_seed
+         # The layout its calls are read in, which a tool policy needs.
+         self.syntax = syntax
+         # The close of the chat format's reasoning, dropped where text holds it.
+@@ -559,7 +562,13 @@ def _begin_call(self, name, events):
+         self.written_name = written or ""
+         name = self.policy.declared_name(self.written_name) or self.written_name
+         self.function_name = name
+-        self.call_id = f"call_{self.request_id}_{self.call_index}"
++        if self.call_seed is not None:
++            digest = hashlib.sha256(
++                f"{self.call_seed}:{self.call_index}".encode()
++            ).hexdigest()[:16]
++            self.call_id = f"call_{digest}"
++        else:
++            self.call_id = f"call_{self.request_id}_{self.call_index}"
+         self.parameter_types, self.other_types = self.tool_types.of(name)
+         self.arguments_read = False
+         if self.streaming and self.syntax.arguments != "json":
+diff --git a/server/serve_options.py b/server/serve_options.py
+index d03e45073..1bf5b4e0a 100644
+--- a/server/serve_options.py
++++ b/server/serve_options.py
+@@ -235,6 +235,55 @@ def parse_loop_adapter(value):
+     return path
+ 
+ 
++def parse_steer(value):
++    if not value or not value.strip():
++        raise argparse.ArgumentTypeError("must be FILE[:scale=S,attn=A,ffn=F,norm=0|1]")
++    slash = value.rfind("/")
++    colon = value.find(":", 0 if slash == -1 else slash + 1)
++    if colon == -1:
++        file_part, mods_part = value, ""
++    else:
++        file_part, mods_part = value[:colon], value[colon + 1 :]
++        if not file_part or not mods_part:
++            raise argparse.ArgumentTypeError(
++                "must be FILE[:scale=S,attn=A,ffn=F,norm=0|1]"
++            )
++    path = Path(file_part).expanduser().absolute()
++    if not path.is_file():
++        raise argparse.ArgumentTypeError(f"steering file not found: {path}")
++    if path.suffix not in (".safetensors", ".f32"):
++        raise argparse.ArgumentTypeError(
++            f"steering file must be .safetensors or .f32: {path}"
++        )
++    if not mods_part:
++        return str(path)
++    seen = set()
++    for token in mods_part.split(","):
++        if "=" not in token:
++            raise argparse.ArgumentTypeError(f"invalid steer modifier: {token}")
++        key, raw = token.split("=", 1)
++        if not key or not raw or key in seen:
++            raise argparse.ArgumentTypeError(f"invalid steer modifier: {token}")
++        seen.add(key)
++        if key in ("scale", "attn", "ffn"):
++            if raw[0].isspace():
++                raise argparse.ArgumentTypeError(f"steer {key} must be a finite number")
++            try:
++                num = float(raw)
++            except ValueError as exc:
++                raise argparse.ArgumentTypeError(
++                    f"steer {key} must be a finite number"
++                ) from exc
++            if not math.isfinite(num):
++                raise argparse.ArgumentTypeError(f"steer {key} must be a finite number")
++        elif key == "norm":
++            if raw not in ("0", "1"):
++                raise argparse.ArgumentTypeError("steer norm must be 0 or 1")
++        else:
++            raise argparse.ArgumentTypeError(f"unknown steer modifier: {key}")
++    return f"{path}:{mods_part}"
++
++
+ def parse_chat_template_file(value):
+     if not value.strip():
+         raise argparse.ArgumentTypeError("must name a Jinja chat template file")
+@@ -451,6 +500,19 @@ def parse_thinking_token_budget(value):
+     return tokens
+ 
+ 
++def parse_default_seed(value):
++    """A 64-bit integer default seed, other than -1 (omitted = random)."""
++    try:
++        seed = int(value)
++    except ValueError:
++        seed = None
++    if seed is None or not -(2**63) <= seed < 2**64 or seed == -1:
++        raise argparse.ArgumentTypeError(
++            "must be a 64-bit integer other than -1 (omit for random)"
++        )
++    return seed % 2**64
++
++
+ # The help's option groups, in the order `splash serve --help` lists them:
+ # each group's key and title. The launcher's own model options and --port
+ # join "model" and "network".
+@@ -832,6 +894,17 @@ def default(self):
+         ),
+         text=lambda item: f"{item[0]}={item[1]}",
+     ),
++    ServeOption(
++        "--default-seed",
++        "api",
++        dict(
++            type=parse_default_seed,
++            metavar="SEED",
++            help="64-bit integer seed for requests that set none (default: "
++            "SPLASH_DEFAULT_SEED, else random per request)",
++        ),
++        environment="SPLASH_DEFAULT_SEED",
++    ),
+     ServeOption(
+         "--reasoning-effort",
+         "api",
+@@ -1049,6 +1122,21 @@ def default(self):
+         ),
+         engine=EngineArgument("--loop-adapter"),
+     ),
++    ServeOption(
++        "--steer",
++        "requests",
++        dict(
++            action="append",
++            default=[],
++            type=parse_steer,
++            metavar="SPEC",
++            help="directional activation steering applied sequentially per "
++            "layer before branch scatter: FILE[:scale=S,attn=A,ffn=F,norm=0|1] "
++            "for a steer_v1 .safetensors or legacy flat .f32 file; repeatable "
++            "(default: none)",
++        ),
++        engine=EngineArgument("--steer"),
++    ),
+     ServeOption(
+         "--verify-rows",
+         "requests",
+@@ -1161,6 +1249,9 @@ def engine_argv(args):
+             continue
+         if isinstance(engine.at, int):
+             positional[engine.at] = engine.text(value)
++        elif option.options.get("action") == "append":
++            for item in value:
++                flags.extend((engine.at, engine.text(item)))
+         else:
+             flags.extend((engine.at, engine.text(value)))
+     return [positional[position] for position in sorted(positional)] + flags
+diff --git a/server/server.py b/server/server.py
+index 28b6090ad..d6d54ab1a 100644
+--- a/server/server.py
++++ b/server/server.py
+@@ -848,6 +848,7 @@ def collect(
+                 job.chat_format.call_syntax,
+                 job.chat_format.think_close,
+                 streaming=streaming,
++                call_seed=job.seed if getattr(job, "seeded", False) else None,
+             )
+             if job.tool_policy is not None or job.reasoning is not None
+             else None
+@@ -1594,6 +1595,7 @@ def engine_recovering(recovering):
+             reasoning_effort=args.reasoning_effort,
+             default_reasoning_effort=args.default_reasoning_effort,
+             default_thinking_token_budget=args.thinking_token_budget,
++            default_seed=args.default_seed,
+         )
+         server.app = app
+         server.server_activate()

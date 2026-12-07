@@ -1,0 +1,102 @@
+{
+  "variant": "plain",
+  "argv": [
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/b12608/llama-server",
+    "-m",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+    "--alias",
+    "inkling-mini-uncensored",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "62484",
+    "-c",
+    "8192",
+    "-np",
+    "1",
+    "-ngl",
+    "99",
+    "--reasoning",
+    "off",
+    "--jinja",
+    "--chat-template-file",
+    "~/Models/real-agent-lab/research/inkling-mini-metal/inkling-chat.jinja",
+    "-fa",
+    "on"
+  ],
+  "trials": [
+    {
+      "text": "[[\"part-0-015\",66],[\"part-0-016\",83],[\"part-0-017\",100],[\"part-0-018\",16],[\"part-0-019\",33],[\"part-0-020\",50],[\"part-0-021\",67],[\"part-0-022\",84],[\"part-0-023\",0],[\"part-0-024\",17],[\"part-0-025\",34],[\"part-0-026\",51],[\"part-0-027\",68],[\"part-0-028\",85],[\"part-0-029\",1],[\"part-0-030\",18],[\"part-0-031\",35],[\"part-0-032\",52],[\"part-0-033\",69],[\"part-0",
+      "wall_s": 70.47607175004669,
+      "first_visible_s": 51.42254704097286,
+      "usage": {
+        "completion_tokens": 900,
+        "prompt_tokens": 1627,
+        "total_tokens": 2527,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1627,
+        "prompt_ms": 5779.887,
+        "prompt_per_token_ms": 3.552481253841426,
+        "prompt_per_second": 281.49339251788143,
+        "predicted_n": 900,
+        "predicted_ms": 64689.102,
+        "predicted_per_token_ms": 71.9567319243604,
+        "predicted_per_second": 13.897240372883829
+      },
+      "full_request_output_tps": 12.770291783457749,
+      "finish": "length",
+      "trial": 1,
+      "cache": "fresh-prefix",
+      "correct": false,
+      "server_rss_kib_after_request": 16762992
+    },
+    {
+      "text": "",
+      "wall_s": 53.798406375106424,
+      "first_visible_s": null,
+      "usage": {
+        "completion_tokens": 900,
+        "prompt_tokens": 1627,
+        "total_tokens": 2527,
+        "prompt_tokens_details": {
+          "cached_tokens": 1111
+        }
+      },
+      "timings": {
+        "cache_n": 1111,
+        "prompt_n": 516,
+        "prompt_ms": 3569.062,
+        "prompt_per_token_ms": 6.9167868217054265,
+        "prompt_per_second": 144.57580170924462,
+        "predicted_n": 900,
+        "predicted_ms": 50212.221,
+        "predicted_per_token_ms": 55.85341601779755,
+        "predicted_per_second": 17.904007870912544
+      },
+      "full_request_output_tps": 16.729120073275027,
+      "finish": "length",
+      "trial": 1,
+      "cache": "reused",
+      "correct": false,
+      "server_rss_kib_after_request": 17143808
+    }
+  ],
+  "context_tokens": 8192,
+  "binary_version": "version: 1.0.0-dev (build 12608, commit 93cb37ea7)\nbuilt with AppleClang 21.0.0.21000101 for Darwin arm64",
+  "hardware": "Apple M4 Max",
+  "power": "Now drawing from 'AC Power'",
+  "target_revision": "8da1bfa3bfd1a7c5f2533f4b758f2400047d980c",
+  "test_time_utc": "2026-11-21T17:35:40Z",
+  "load_s": 2.0283093749312684,
+  "template_effort": {
+    "default": "0",
+    "none": "0",
+    "low": "0.2",
+    "high": "0.9"
+  }
+}

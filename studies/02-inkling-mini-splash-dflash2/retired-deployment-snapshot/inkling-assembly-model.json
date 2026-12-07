@@ -1,0 +1,76 @@
+{
+  "family": "Inkling-2-Mini",
+  "files": {
+    "config.json": {
+      "bytes": 1771,
+      "ctime_ns": 1795631871811464449,
+      "digest": "34dac394d7d68d21bcc46748289daf811af495056e5ff93097db1af4674edf9b",
+      "mtime_ns": 1795631871811464449,
+      "path": "~/Models/real-agent-lab/research/inkling-mini-accel/splash-models/.metadata/f9e2b0e6972f09c27626a833b6b29702564e2a2549634f832a2142deaa621246/config.json"
+    },
+    "draft/config.json": {
+      "bytes": 1311,
+      "ctime_ns": 1795628250899783094,
+      "digest": "d094e435eb939e01fca6297f637c5af35e3da4b552f8e1ab0a181cd278a1cefa",
+      "mtime_ns": 1795628250899456258,
+      "path": "~/Models/real-agent-lab/research/inkling-mini-accel/draft/incoai--Inkling-2-Mini-DFlash2/config.json"
+    },
+    "draft/model.safetensors": {
+      "bytes": 989975616,
+      "ctime_ns": 1795628352262667265,
+      "digest": "217980ab00d116693fa5946df7bbfd967caf5fac1f529afd541fbd470ddb54ee",
+      "mtime_ns": 1795628350842508122,
+      "path": "~/Models/real-agent-lab/research/inkling-mini-accel/draft/incoai--Inkling-2-Mini-DFlash2/model.safetensors"
+    },
+    "target/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf": {
+      "bytes": 16525559776,
+      "ctime_ns": 1795282413628763340,
+      "digest": "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f",
+      "mtime_ns": 1795282411623761184,
+      "path": "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf"
+    },
+    "tokenizer/config.json": {
+      "bytes": 1771,
+      "ctime_ns": 1795631871811464449,
+      "digest": "34dac394d7d68d21bcc46748289daf811af495056e5ff93097db1af4674edf9b",
+      "mtime_ns": 1795631871811464449,
+      "path": "~/Models/real-agent-lab/research/inkling-mini-accel/splash-models/.metadata/f9e2b0e6972f09c27626a833b6b29702564e2a2549634f832a2142deaa621246/config.json"
+    },
+    "tokenizer/tokenizer.json": {
+      "bytes": 10994851,
+      "ctime_ns": 1795631871812589793,
+      "digest": "1e4c08cd2e1702719b6b565371ce9161996260c9ac8f2d27be8bd3fdb11e42a1",
+      "mtime_ns": 1795631871812589793,
+      "path": "~/Models/real-agent-lab/research/inkling-mini-accel/splash-models/.metadata/f9e2b0e6972f09c27626a833b6b29702564e2a2549634f832a2142deaa621246/tokenizer/tokenizer.json"
+    },
+    "tokenizer/tokenizer_config.json": {
+      "bytes": 25973,
+      "ctime_ns": 1795631871812939255,
+      "digest": "19f8cca3c460f8af01227ef1e9d8bc701f39d7744ec082013442b719e0be237f",
+      "mtime_ns": 1795631871812939255,
+      "path": "~/Models/real-agent-lab/research/inkling-mini-accel/splash-models/.metadata/f9e2b0e6972f09c27626a833b6b29702564e2a2549634f832a2142deaa621246/tokenizer/tokenizer_config.json"
+    },
+    "vision/mmproj.gguf": {
+      "bytes": 639348448,
+      "ctime_ns": 1795281787362422414,
+      "digest": "5a72e0b6e2bef13c3f455f4edb85df0c752b92ff76ab46af879eae088163efe6",
+      "mtime_ns": 1795281785358018497,
+      "path": "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/mmproj-Inkling-2-Mini-Uncensored-F16.gguf"
+    }
+  },
+  "metadata": "f9e2b0e6972f09c27626a833b6b29702564e2a2549634f832a2142deaa621246",
+  "model": "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+  "sources": {
+    "draft": {
+      "repo": "~/Models/real-agent-lab/research/inkling-mini-accel/draft/incoai--Inkling-2-Mini-DFlash2",
+      "revision": null
+    },
+    "target": {
+      "repo": "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+      "revision": null
+    }
+  },
+  "target_format": "gguf",
+  "version": 1,
+  "vision_format": "gguf"
+}

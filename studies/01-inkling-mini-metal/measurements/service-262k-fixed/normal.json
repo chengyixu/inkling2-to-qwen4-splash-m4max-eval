@@ -1,0 +1,166 @@
+{
+  "context": 262144,
+  "command": [
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/dspark-metal/bin/llama-server",
+    "-m",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+    "--mmproj",
+    "~/Models/real-agent-lab/candidates/inkling-mini-atomic-q4/mmproj-Inkling-2-Mini-Uncensored-F16.gguf",
+    "--alias",
+    "inkling-mini-uncensored",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "18799",
+    "--api-key-file",
+    "~/Models/real-agent-lab/deployment-state/api-key",
+    "-c",
+    "262144",
+    "-np",
+    "1",
+    "-ngl",
+    "99",
+    "-fa",
+    "on",
+    "--jinja",
+    "--chat-template-file",
+    "~/Models/real-agent-lab/research/inkling-mini-metal/inkling-chat.jinja",
+    "-md",
+    "~/Models/real-agent-lab/research/inkling-mini-metal/runtime/draft/dspark-Inkling-2-Mini-Q8_0.gguf",
+    "--spec-type",
+    "ngram-simple,draft-dspark",
+    "--spec-draft-n-max",
+    "3",
+    "-ngld",
+    "99",
+    "-b",
+    "512",
+    "-ub",
+    "128",
+    "--cache-ram",
+    "512",
+    "--reasoning",
+    "auto"
+  ],
+  "smoke": {
+    "model_ids": [
+      "inkling-mini-uncensored"
+    ],
+    "tool_call": {
+      "name": "lookup",
+      "arguments": "{\"item_id\":417}"
+    },
+    "tool_response": "The shelf code for item 417 is **SABLE-719**.",
+    "vision_response": "Blue"
+  },
+  "slot_context": 262144,
+  "none": {
+    "answer": "391",
+    "reasoning_chars": 0,
+    "usage": {
+      "completion_tokens": 3,
+      "prompt_tokens": 29,
+      "total_tokens": 32,
+      "prompt_tokens_details": {
+        "cached_tokens": 10
+      }
+    }
+  },
+  "low": {
+    "answer": "391",
+    "reasoning_chars": 123,
+    "usage": {
+      "completion_tokens": 50,
+      "prompt_tokens": 29,
+      "total_tokens": 79,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    }
+  },
+  "sql": [
+    {
+      "threshold": 2,
+      "correct": true,
+      "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 2\nORDER BY total_amount DESC;",
+      "usage": {
+        "completion_tokens": 37,
+        "prompt_tokens": 54,
+        "total_tokens": 91,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      },
+      "timings": {
+        "cache_n": 10,
+        "prompt_n": 44,
+        "prompt_ms": 252.427,
+        "prompt_per_token_ms": 5.736977272727272,
+        "prompt_per_second": 174.3078196864836,
+        "predicted_n": 37,
+        "predicted_ms": 621.285,
+        "predicted_per_token_ms": 17.257916666666667,
+        "predicted_per_second": 57.94442164224149,
+        "draft_n": 33,
+        "draft_n_accepted": 25
+      },
+      "wall_s": 0.8780061249854043
+    },
+    {
+      "threshold": 10,
+      "correct": true,
+      "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 10\nORDER BY total_amount DESC;",
+      "usage": {
+        "completion_tokens": 37,
+        "prompt_tokens": 54,
+        "total_tokens": 91,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      },
+      "timings": {
+        "cache_n": 10,
+        "prompt_n": 44,
+        "prompt_ms": 245.053,
+        "prompt_per_token_ms": 5.569386363636363,
+        "prompt_per_second": 179.55299465829842,
+        "predicted_n": 37,
+        "predicted_ms": 674.11,
+        "predicted_per_token_ms": 18.725277777777777,
+        "predicted_per_second": 53.403747162925924,
+        "draft_n": 36,
+        "draft_n_accepted": 24
+      },
+      "wall_s": 0.9227634159615263
+    },
+    {
+      "threshold": 24,
+      "correct": true,
+      "sql": "SELECT team, SUM(amount) AS total_amount\nFROM sales\nGROUP BY team\nHAVING SUM(amount) > 24\nORDER BY total_amount DESC;",
+      "usage": {
+        "completion_tokens": 37,
+        "prompt_tokens": 54,
+        "total_tokens": 91,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        }
+      },
+      "timings": {
+        "cache_n": 10,
+        "prompt_n": 44,
+        "prompt_ms": 252.356,
+        "prompt_per_token_ms": 5.735363636363636,
+        "prompt_per_second": 174.35686094247808,
+        "predicted_n": 37,
+        "predicted_ms": 616.861,
+        "predicted_per_token_ms": 17.13502777777778,
+        "predicted_per_second": 58.35998709595841,
+        "draft_n": 33,
+        "draft_n_accepted": 25
+      },
+      "wall_s": 0.8738197919446975
+    }
+  ],
+  "error": "not authorized",
+  "pass": false
+}

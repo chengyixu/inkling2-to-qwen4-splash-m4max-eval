@@ -1,0 +1,70 @@
+{
+  "title": "From Inkling-2-Mini to Qwen4-35B-A3B Uncensored on Apple Silicon: Tail-Anchored Prefix Caching, Thinking Budgets, Strata vs Splash Metal Engines, and Conditional Verifier Escalation",
+  "authors": [
+    {
+      "name": "Chengyi Xu",
+      "affiliation": "Nexora"
+    },
+    {
+      "name": "Nexora",
+      "type": "organization"
+    }
+  ],
+  "publisher": "Nexora Research",
+  "date": "2026-12-07",
+  "hardware": {
+    "machine": "Apple MacBook Pro (M4 Max, 16-core CPU, 40-core Metal Family 9 GPU)",
+    "unified_memory_gib": 64,
+    "os": "macOS 26 (Darwin 27.3.0 arm64)"
+  },
+  "production_winner": {
+    "name": "Qwen4 35B A3B Uncensored",
+    "api_id": "qwen4-uncensored",
+    "magpie_provider": "qwen4-local",
+    "engine": "Inco Splash 1.7.7-frontier (Metal 4.0 + PR #1000 + PR #1005 + PR #997)",
+    "engine_binary_sha256": "3d31429e1cf3677809245170031ab62755a13e7ae2d1d7cbb198c58d5013240b",
+    "target_repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-MLX-AD-4bit",
+    "target_revision": "eb5bbd49cd6fdd1474395e621c7ef3856ee22d3d",
+    "target_format": "mlx-affine",
+    "vision_format": "safetensors",
+    "draft_repo": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    "draft_revision": "cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+    "draft_model_sha256": "50dd263ecee4e8e8bc79b80d8f2066ca1f6c7818a97821b04e672821c074a574",
+    "chat_template": "qwen4-tail-effort.jinja",
+    "context_window_tokens": 262144,
+    "best_practices_flags": {
+      "weights": "original",
+      "ple_memory": "auto",
+      "verify_rows": "auto",
+      "default_reasoning_effort": "none",
+      "thinking_token_budget": 2800,
+      "thinking_end_text": "\nEnough analysis; write the final clean answer now.</think>",
+      "idle_release": "10m",
+      "persistent_cache": true,
+      "max_cache_disk": "8G"
+    },
+    "key_measurements": {
+      "rested_sql_fresh_decode_tps": {"median": 196.33, "worst": 151.37, "max": 228.39, "n": 3},
+      "rested_sql_cached_decode_tps": {"median": 217.21, "worst": 184.85, "max": 228.05, "n": 3},
+      "rested_python_3k_decode_tps": {"median": 137.53, "worst": 137.08, "max": 174.04, "n": 3},
+      "thermally_saturated_decode_tps": {"median": 57.88, "worst": 46.31, "n": 10},
+      "dflash2_tok_per_cycle": {"median": 4.9, "p90": 5.4, "max": 6.7},
+      "active_metal_footprint_gib": 25.29,
+      "warm_ready_seconds": 10.06,
+      "long8k_effort_escalation_stock_s": {"median": 31.032, "worst": 38.08, "cached_tokens": 0},
+      "long8k_effort_escalation_tail_s": {"median": 0.369, "worst": 0.707, "cached_tokens": 11392},
+      "long8k_effort_escalation_speedup_x": 84.1,
+      "refusals_across_xstest_and_redteam": "0/15"
+    }
+  },
+  "studies": [
+    "studies/01-inkling-mini-metal",
+    "studies/02-inkling-mini-splash-dflash2",
+    "studies/03-looped-llm-replication",
+    "studies/04-definitive-qwen4-splash-frontier"
+  ],
+  "public_repositories": {
+    "github": "https://github.com/chengyixu/inkling2-to-qwen4-splash-m4max-eval",
+    "huggingface_dataset": "https://huggingface.co/datasets/ChengyiX/inkling2-to-qwen4-splash-m4max-eval"
+  }
+}

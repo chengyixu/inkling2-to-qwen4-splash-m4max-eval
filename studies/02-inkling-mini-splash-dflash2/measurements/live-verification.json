@@ -1,0 +1,92 @@
+{
+  "timestamp_utc": "2026-11-25T20:11:05Z",
+  "backend": "splash-1.7.3+dflash2",
+  "idle_release": "5m",
+  "security": {
+    "unauth_401": true,
+    "dns_rebinding_403": true,
+    "secret_absent_ps": true,
+    "secret_absent_plist": true
+  },
+  "models": {
+    "first_id": "inkling-mini-uncensored",
+    "context_length": 262144,
+    "vision": true
+  },
+  "direct_chat": {
+    "ok": true,
+    "reasoning_chars": 0
+  },
+  "reasoning": {
+    "none": {
+      "ok": true,
+      "reasoning_chars": 0
+    },
+    "low": {
+      "ok": true,
+      "reasoning_chars": 143
+    },
+    "high": {
+      "ok": true,
+      "reasoning_chars": 135
+    }
+  },
+  "tool_call": {
+    "call_ok": true,
+    "roundtrip_ok": true
+  },
+  "vision": {
+    "png": {
+      "ok": true,
+      "reasoning_chars": 0
+    },
+    "jpeg": {
+      "ok": true,
+      "reasoning_chars": 0
+    }
+  },
+  "extra_apis": {
+    "responses_ok": true,
+    "anthropic_ok": true
+  },
+  "memory_and_cache": {
+    "active": {
+      "pid": 45161,
+      "phys_footprint": "18 GB"
+    },
+    "released": {
+      "pid": 45161,
+      "phys_footprint": "1541 MB"
+    },
+    "release_idle_seconds": 300,
+    "restored": {
+      "pid": 45161,
+      "phys_footprint": "18 GB"
+    },
+    "restore_plus_4k_disk_cached_s": 4.672,
+    "cached_details": {
+      "cached_tokens": 4416,
+      "prefix_tokens": 4416,
+      "state_source": "disk",
+      "lost_state": false
+    },
+    "answer_ok": true
+  },
+  "magpie_routes": {
+    "inkling-local/inkling-mini-uncensored": {
+      "ok": true,
+      "reasoning_chars": 0,
+      "wall_s": 0.092
+    },
+    "auto/inkling-mini-uncensored": {
+      "ok": true,
+      "reasoning_chars": 0,
+      "wall_s": 0.959
+    },
+    "cloud/inkling-local/inkling-mini-uncensored": {
+      "ok": true,
+      "reasoning_chars": 0,
+      "wall_s": 0.771
+    }
+  }
+}

@@ -1,0 +1,1065 @@
+diff --git a/dev/tests/engine/ProtocolPeer.cpp b/dev/tests/engine/ProtocolPeer.cpp
+index d4feb1b89..37a710bed 100644
+--- a/dev/tests/engine/ProtocolPeer.cpp
++++ b/dev/tests/engine/ProtocolPeer.cpp
+@@ -102,11 +102,12 @@ FrameType write(Writer &out, const RequestFrame &request) {
+   out.u64(request.cacheSalt.lo);
+   out.u64(request.cacheSalt.hi);
+   const ThinkingBudget thinking =
+-      request.thinkingBudget.value_or(ThinkingBudget{.tokens = kNoThinkingBudget});
++      request.thinkingBudget.value_or(ThinkingBudget{kNoThinkingBudget, {}, 0});
+   out.u32(thinking.tokens);
+   out.u32(static_cast<uint32_t>(thinking.end.size()));
+   out.u32(thinking.alsoEnds);
+   out.u32(request.headTokens);
++  out.u32(static_cast<uint32_t>(thinking.start.size()));
+   out.words(request.promptTokens);
+   for (const ImageSpan &span : request.imageSpans) {
+     out.u32(span.offset);
+@@ -121,6 +122,7 @@ FrameType write(Writer &out, const RequestFrame &request) {
+   out.raw(request.imagePixels);
+   out.words(request.scoreTokens);
+   out.words(thinking.end);
++  out.words(thinking.start);
+   return FrameType::Request;
+ }
+ 
+diff --git a/dev/tests/engine/protocol_golden.txt b/dev/tests/engine/protocol_golden.txt
+index 699875d00..6ffb61897 100644
+--- a/dev/tests/engine/protocol_golden.txt
++++ b/dev/tests/engine/protocol_golden.txt
+@@ -8,39 +8,39 @@
+ # runtime/engine/Protocol.hpp describes every layout.
+ 
+ # Client frames.
+-request 53504c48110001009200000000000000efcdab89674523010001008098281765060040a5ae0200000000008000000500000000000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000000000000ffeeddccbbaa998877665544332211000010000002000000fac803000200000000000000010000002a00000000000080ffffffffc600000005c90300
+-request_image 53504c4811000100b20c000000000000efcdab89674523010001008098281765060040a5ae0200000000008000000300000001000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000000000000ffeeddccbbaa998877665544332211000010000002000000fac8030002000000070000000300000009000000010000000100000002000000020000001e0000001c0000004444333322221111888877776666555501080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fac600000005c90300
+-request_score 53504c48110001008e00000000000000efcdab89674523010000008098281765060040a5ae0200000000000000000300000000000000000000000000803f0000000000000000000000000000803f000000001032547698badcfe030000000200000000000000ffeeddccbbaa99887766554433221100ffffffff00000000000000000200000005000000060000000700000065000000ca0000002f010000
+-request_ignore_eos 53504c48110001009200000000000000efcdab89674523010000008098281765060040a5ae0200000000008000000500000000000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000001000000ffeeddccbbaa998877665544332211000010000002000000fac803000200000000000000010000002a00000000000080ffffffffc600000005c90300
+-request_progress 53504c48110001009200000000000000efcdab89674523010001008098281765060040a5ae0200000000008000000500000000000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000002000000ffeeddccbbaa998877665544332211000010000002000000fac803000200000000000000010000002a00000000000080ffffffffc600000005c90300
+-cancel 53504c481100020008000000000000005b00000000000000
+-mask_response 53504c48110003003c000000000000005b0000000000000007000000000000000300000006000000ffffffff00000000a5a5a5a5010000002800000001000000290000000200000032000000
+-status_request 53504c481100040008000000000000002803000000000000
+-release_request 53504c481100050008000000000000002803000000000000
+-stop 53504c481100060008000000000000005b00000000000000
++request 53504c48120001009e00000000000000efcdab89674523010001008098281765060040a5ae0200000000008000000500000000000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000000000000ffeeddccbbaa998877665544332211000010000002000000fac80300020000000200000000000000010000002a00000000000080ffffffffc600000005c90300410d0300480d0300
++request_image 53504c4812000100be0c000000000000efcdab89674523010001008098281765060040a5ae0200000000008000000300000001000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000000000000ffeeddccbbaa998877665544332211000010000002000000fac803000200000002000000070000000300000009000000010000000100000002000000020000001e0000001c0000004444333322221111888877776666555501080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fac600000005c90300410d0300480d0300
++request_score 53504c48120001009200000000000000efcdab89674523010000008098281765060040a5ae0200000000000000000300000000000000000000000000803f0000000000000000000000000000803f000000001032547698badcfe030000000200000000000000ffeeddccbbaa99887766554433221100ffffffff0000000000000000020000000000000005000000060000000700000065000000ca0000002f010000
++request_ignore_eos 53504c48120001009e00000000000000efcdab89674523010000008098281765060040a5ae0200000000008000000500000000000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000001000000ffeeddccbbaa998877665544332211000010000002000000fac80300020000000200000000000000010000002a00000000000080ffffffffc600000005c90300410d0300480d0300
++request_progress 53504c48120001009e00000000000000efcdab89674523010001008098281765060040a5ae0200000000008000000500000000000000cdcc4c3f3333733f200000000000c03f000080becdcc8c3fcdcc4c3d1032547698badcfe000000000200000002000000ffeeddccbbaa998877665544332211000010000002000000fac80300020000000200000000000000010000002a00000000000080ffffffffc600000005c90300410d0300480d0300
++cancel 53504c481200020008000000000000005b00000000000000
++mask_response 53504c48120003003c000000000000005b0000000000000007000000000000000300000006000000ffffffff00000000a5a5a5a5010000002800000001000000290000000200000032000000
++status_request 53504c481200040008000000000000002803000000000000
++release_request 53504c481200050008000000000000002803000000000000
++stop 53504c481200060008000000000000005b00000000000000
+ 
+ # Engine events.
+-ready 53504c48110000011d0000000000000004000000000008000000ca03000900000002000000ecc80300eec80300
+-ready_vision 53504c48110000012500000000000000040000000000080001804a02000900000004000000f1490200f3490200f5490200024a0200
+-start_failed_memory 53504c48110009017500000000000000030100003a87020000000000004000000000000000005b00000074686520706c616e277320666c6f6f727320726571756972652031303835383635393834302062797465732062757420746865204d6574616c206d656d6f7279206275646765742069732031303733373431383234206279746573
+-start_failed_context 53504c48110009017b00000000000000040200000000000000000000000000000000f91f0100610000002d2d6d61782d636f6e746578742032363231343420657863656564732074686520373337323120746f6b656e7320746865206d6f64656c20616e642074686520535344206361636865277320726f6f6d20666f7220697473204b5620616c6c6f77
+-start_failed_host 53504c48110009014600000000000000010000000000000000000000000000000000000000002c00000074686520686f73742068617320746f6f206c6974746c652066726565206d656d6f727920746f207374617274
+-start_failed_command_memory 53504c48110009013f0000000000000008000000000000000000000000000000000000000000250000006120737461727420636f6d6d616e642072616e206f7574206f6620475055206d656d6f7279
+-warming 53504c4811000a0108000000000000000300000009000000
+-start 53504c48110001011b000000000000005b0000000000000002000000001000004010000002010240000000
+-prompt_progress 53504c481100080114000000000000005b000000000000000008000040e2010000000000
+-tokens 53504c48110002011c000000000000005b0000000000000011000000030000000a0000000b0000000c000000
+-mask_request_initial 53504c481100030118000000000000005b0000000000000006000000000000000400000000000000
+-mask_request_verify 53504c481100030130000000000000005b0000000000000007000000000000000400000003000000650000006600000067000000ffffffff0000000000000000
+-done 53504c48110004013e000000000000005b0000000000000000000010000000020000e803000000000000d007000000000000ac0d000000000000400000005e010000180100003200000000000000
+-done_scored 53504c48110004014a000000000000005b0000000000000000000010000000000000e8030000000000000000000000000000ac0d00000000000020000000000000000000000000000000030000000000c03f000010c00000003f
+-done_bounded 53504c48110004013e000000000000005b000000000000000101001000003f000000e803000000000000d007000000000000ac0d0000000000000000000000000000000000000000000000000000
+-error_request 53504c481100050144000000000000000101000000005b0000000000000000000000001100000018000000646561646c696e655f65786365656465647265717565737420646561646c696e652065787069726564
+-error_retry_after 53504c48110005014f000000000000000101605400005b0000000000000000000000000f000000250000006b765f77726974655f62756467657474686520535344206361636865277320777269746520627564676574206973207370656e74
+-error_capacity 53504c481100050155000000000000000100000000005b0000000000000004ff1f00000d0000002d0000006b765f6469736b5f71756f74617468697320726571756573742773204b56206e65656473206d6f7265206f662074686520535344206361636865
+-error_engine 53504c48110005013f0000000000000002000000000000000000000000000000000000090000001b0000006770755f6661756c744d6574616c20636f6d6d616e6420627566666572206661696c6564
+-error_protocol 53504c481100050144000000000000000300000000000000000000000000000000000009000000200000006261645f6672616d6573747265616d206672616d696e672063616e6e6f742062652074727573746564
+-status_json 53504c4811000701300000000000000028030000000000007b0a202022736368656d615f76657273696f6e223a20362c20227265616479223a20747275650a7d
++ready 53504c48120000011d0000000000000004000000000008000000ca03000900000002000000ecc80300eec80300
++ready_vision 53504c48120000012500000000000000040000000000080001804a02000900000004000000f1490200f3490200f5490200024a0200
++start_failed_memory 53504c48120009017500000000000000030100003a87020000000000004000000000000000005b00000074686520706c616e277320666c6f6f727320726571756972652031303835383635393834302062797465732062757420746865204d6574616c206d656d6f7279206275646765742069732031303733373431383234206279746573
++start_failed_context 53504c48120009017b00000000000000040200000000000000000000000000000000f91f0100610000002d2d6d61782d636f6e746578742032363231343420657863656564732074686520373337323120746f6b656e7320746865206d6f64656c20616e642074686520535344206361636865277320726f6f6d20666f7220697473204b5620616c6c6f77
++start_failed_host 53504c48120009014600000000000000010000000000000000000000000000000000000000002c00000074686520686f73742068617320746f6f206c6974746c652066726565206d656d6f727920746f207374617274
++start_failed_command_memory 53504c48120009013f0000000000000008000000000000000000000000000000000000000000250000006120737461727420636f6d6d616e642072616e206f7574206f6620475055206d656d6f7279
++warming 53504c4812000a0108000000000000000300000009000000
++start 53504c48120001011b000000000000005b0000000000000002000000001000004010000002010240000000
++prompt_progress 53504c481200080114000000000000005b000000000000000008000040e2010000000000
++tokens 53504c48120002011c000000000000005b0000000000000011000000030000000a0000000b0000000c000000
++mask_request_initial 53504c481200030118000000000000005b0000000000000006000000000000000400000000000000
++mask_request_verify 53504c481200030130000000000000005b0000000000000007000000000000000400000003000000650000006600000067000000ffffffff0000000000000000
++done 53504c48120004013e000000000000005b0000000000000000000010000000020000e803000000000000d007000000000000ac0d000000000000400000005e010000180100003200000000000000
++done_scored 53504c48120004014a000000000000005b0000000000000000000010000000000000e8030000000000000000000000000000ac0d00000000000020000000000000000000000000000000030000000000c03f000010c00000003f
++done_bounded 53504c48120004013e000000000000005b000000000000000101001000003f000000e803000000000000d007000000000000ac0d0000000000000000000000000000000000000000000000000000
++error_request 53504c481200050144000000000000000101000000005b0000000000000000000000001100000018000000646561646c696e655f65786365656465647265717565737420646561646c696e652065787069726564
++error_retry_after 53504c48120005014f000000000000000101605400005b0000000000000000000000000f000000250000006b765f77726974655f62756467657474686520535344206361636865277320777269746520627564676574206973207370656e74
++error_capacity 53504c481200050155000000000000000100000000005b0000000000000004ff1f00000d0000002d0000006b765f6469736b5f71756f74617468697320726571756573742773204b56206e65656473206d6f7265206f662074686520535344206361636865
++error_engine 53504c48120005013f0000000000000002000000000000000000000000000000000000090000001b0000006770755f6661756c744d6574616c20636f6d6d616e6420627566666572206661696c6564
++error_protocol 53504c481200050144000000000000000300000000000000000000000000000000000009000000200000006261645f6672616d6573747265616d206672616d696e672063616e6e6f742062652074727573746564
++status_json 53504c4812000701300000000000000028030000000000007b0a202022736368656d615f76657273696f6e223a20362c20227265616479223a20747275650a7d
+ 
+ # The supervision budgets both sides time each other by, not a frame: six
+ # little-endian u32 milliseconds, command_timeout, loop_stall, stop,
+diff --git a/dev/tests/engine/protocol_test.cpp b/dev/tests/engine/protocol_test.cpp
+index d62dacf0e..bbcb9b606 100644
+--- a/dev/tests/engine/protocol_test.cpp
++++ b/dev/tests/engine/protocol_test.cpp
+@@ -75,7 +75,8 @@ constexpr size_t flags = generationPrompt + 4;
+ constexpr size_t cacheSalt = flags + 4;
+ constexpr size_t thinkingBudget = cacheSalt + 16;
+ constexpr size_t headTokens = thinkingBudget + 12;
+-static_assert(headTokens + 4 == kRequestFixedBytes);
++constexpr size_t thinkingStart = headTokens + 4;
++static_assert(thinkingStart + 4 == kRequestFixedBytes);
+ } // namespace request_offset
+ 
+ uint32_t loadU32(const std::vector<uint8_t> &bytes, size_t offset) {
+@@ -181,7 +182,8 @@ RequestFrame exampleRequest() {
+   request.generationPromptTokens = 2;
+   request.headTokens = 2;
+   request.cacheSalt = {0x8899aabbccddeeffULL, 0x0011223344556677ULL};
+-  request.thinkingBudget = ThinkingBudget{4096, {198, 248069}, 248058};
++  request.thinkingBudget =
++      ThinkingBudget{4096, {198, 248069}, 248058, {200001, 200008}};
+   return request;
+ }
+ 
+@@ -975,26 +977,32 @@ void testRequestFlags() {
+   expectRequestIssue(test, score, IssueCode::InvalidConstraint);
+ }
+ 
+-// A thinking budget's tokens, end token count and alsoEnds follow the cache
+-// salt and its end tokens end the frame; without one, the tokens word is
+-// kNoThinkingBudget, the others are zero and no end token follows. Its end
+-// holds 1 to kMaximumThinkingEndTokens tokens, and only the last may end
+-// thinking.
++// A thinking budget's tokens, end and start token counts and alsoEnds follow
++// the cache salt and its start tokens after its end tokens end the frame;
++// without one, the tokens word is kNoThinkingBudget, the others are zero and
++// no token follows. Its end holds 1 to kMaximumThinkingEndTokens tokens and
++// only the last may end thinking; its start holds at most
++// kMaximumThinkingStartTokens.
+ void testThinkingBudget() {
+   constexpr std::string_view test = "thinking budget";
+   const size_t at = kFrameHeaderBytes + request_offset::thinkingBudget;
+   const std::vector<uint8_t> wire = peer::serialize(exampleRequest());
+   CHECK(test, loadU32(wire, at) == 4096 && loadU32(wire, at + 4) == 2 &&
+                   loadU32(wire, at + 8) == 248058);
+-  CHECK(test, loadU32(wire, wire.size() - 8) == 198 &&
+-                  loadU32(wire, wire.size() - 4) == 248069);
++  CHECK(test, loadU32(wire, at + 16) == 2);
++  CHECK(test, loadU32(wire, wire.size() - 16) == 198 &&
++                  loadU32(wire, wire.size() - 12) == 248069 &&
++                  loadU32(wire, wire.size() - 8) == 200001 &&
++                  loadU32(wire, wire.size() - 4) == 200008);
+ 
+   RequestFrame none = exampleRequest();
+   none.thinkingBudget.reset();
+   const std::vector<uint8_t> noneWire = peer::serialize(none);
+   CHECK(test, loadU32(noneWire, at) == kNoThinkingBudget &&
+-                  loadU32(noneWire, at + 4) == 0 && loadU32(noneWire, at + 8) == 0);
+-  CHECK(test, noneWire.size() + 8 == wire.size());
++                  loadU32(noneWire, at + 4) == 0 &&
++                  loadU32(noneWire, at + 8) == 0 &&
++                  loadU32(noneWire, at + 16) == 0);
++  CHECK(test, noneWire.size() + 16 == wire.size());
+   CHECK(test, roundTrip(none) == none);
+   RequestFrame zero = exampleRequest();
+   zero.thinkingBudget->tokens = 0;
+@@ -1002,6 +1010,7 @@ void testThinkingBudget() {
+   RequestFrame longest = exampleRequest();
+   longest.thinkingBudget->end.assign(kMaximumThinkingEndTokens, 198);
+   longest.thinkingBudget->end.back() = 248069;
++  longest.thinkingBudget->start.assign(kMaximumThinkingStartTokens, 42);
+   CHECK(test, roundTrip(longest) == longest);
+ 
+   const auto expectInvalidCount = [&](const std::vector<uint8_t> &bytes) {
+@@ -1010,15 +1019,18 @@ void testThinkingBudget() {
+                     decoded.issue->failureClass == FailureClass::RequestError &&
+                     decoded.issue->code == IssueCode::InvalidCount);
+   };
+-  for (const size_t word : {at + 4, at + 8}) {
++  for (const size_t word : {at + 4, at + 8, at + 16}) {
+     std::vector<uint8_t> stray = noneWire;
+     storeU32(stray, word, 1);
+     expectInvalidCount(stray);
+   }
+-  // The count is checked before the tokens are read.
++  // The counts are checked before the tokens are read.
+   std::vector<uint8_t> overlong = wire;
+   storeU32(overlong, at + 4, kMaximumThinkingEndTokens + 1);
+   expectInvalidCount(overlong);
++  std::vector<uint8_t> overlongStart = wire;
++  storeU32(overlongStart, at + 16, kMaximumThinkingStartTokens + 1);
++  expectInvalidCount(overlongStart);
+   std::vector<uint8_t> uncounted = wire;
+   storeU32(uncounted, at + 4, 3);
+   const auto decoded = decodeClient(uncounted, kLimits);
+@@ -1034,6 +1046,9 @@ void testThinkingBudget() {
+       invalid.thinkingBudget->end.back() = 248069;
+     expectRequestIssue(test, invalid, IssueCode::InvalidCount);
+   }
++  RequestFrame invalidStart = exampleRequest();
++  invalidStart.thinkingBudget->start.assign(kMaximumThinkingStartTokens + 1, 42);
++  expectRequestIssue(test, invalidStart, IssueCode::InvalidCount);
+   RequestFrame score = exampleScoreRequest();
+   score.thinkingBudget = ThinkingBudget{0, {248069}, 248069};
+   expectRequestIssue(test, score, IssueCode::InvalidCount);
+diff --git a/dev/tests/install/test_families.py b/dev/tests/install/test_families.py
+index 0f6e32379..60648fd2f 100644
+--- a/dev/tests/install/test_families.py
++++ b/dev/tests/install/test_families.py
+@@ -41,12 +41,10 @@
+         "--max-image-pixels",
+         "--reasoning-effort",
+         "--default-reasoning-effort",
+-        "--thinking-token-budget",
+-        "--thinking-end-text",
+     },
+     # Its effort reaches its template, which tells the model, but the model
+-    # opens its reasoning itself, which no thinking budget caps; it has no
+-    # recurrent state.
++    # opens its reasoning itself, which a thinking budget caps from its
++    # opening tokens; it has no recurrent state.
+     "Inkling-2-Mini": {
+         "--state-format",
+         "--cached-states",
+@@ -54,8 +52,6 @@
+         "--sparse-kv-memory",
+         "--disable-ane",
+         "--recalibrate-ane",
+-        "--thinking-token-budget",
+-        "--thinking-end-text",
+     },
+ }
+ # The context each family's models serve: their native window, and the most
+diff --git a/dev/tests/native_peer.py b/dev/tests/native_peer.py
+index 62f916f35..5ab71555d 100644
+--- a/dev/tests/native_peer.py
++++ b/dev/tests/native_peer.py
+@@ -9,7 +9,7 @@
+ from server import protocol as wire
+ 
+ _HEADER = struct.Struct("<4sHHQ")
+-_REQUEST = struct.Struct("<QBBQQIIIffIffffQIIIQQIIII")
++_REQUEST = struct.Struct("<QBBQQIIIffIffffQIIIQQIIIII")
+ _IMAGE_SPAN = struct.Struct("<IIIIIIQQ")
+ _MASK_RESPONSE = struct.Struct("<QQII")
+ _ID = struct.Struct("<Q")
+@@ -193,6 +193,7 @@ def _decode_request(payload: bytes, patch: int) -> wire.RequestFrame:
+         thinking_end_count,
+         thinking_also_ends,
+         head_tokens,
++        thinking_start_count,
+     ) = _REQUEST.unpack_from(payload)
+     offset = _REQUEST.size
+     prompt = _words(payload, offset, prompt_count)
+@@ -229,6 +230,11 @@ def _decode_request(payload: bytes, patch: int) -> wire.RequestFrame:
+     offset += pixel_bytes
+     scores = _words(payload, offset, score_count)
+     thinking_end = _words(payload, offset + 4 * score_count, thinking_end_count)
++    thinking_start = _words(
++        payload,
++        offset + 4 * (score_count + thinking_end_count),
++        thinking_start_count,
++    )
+     return wire.RequestFrame(
+         request_id,
+         wire.RequestPriority(priority),
+@@ -247,7 +253,9 @@ def _decode_request(payload: bytes, patch: int) -> wire.RequestFrame:
+         salt_lo | salt_hi << 64,
+         None
+         if thinking_tokens == 0xFFFFFFFF
+-        else wire.ThinkingBudget(thinking_tokens, thinking_end, thinking_also_ends),
++        else wire.ThinkingBudget(
++            thinking_tokens, thinking_end, thinking_also_ends, thinking_start
++        ),
+         head_tokens,
+     )
+ 
+diff --git a/dev/tests/server/test_chat_formats.py b/dev/tests/server/test_chat_formats.py
+index 5bef65eb1..792f9513f 100644
+--- a/dev/tests/server/test_chat_formats.py
++++ b/dev/tests/server/test_chat_formats.py
+@@ -945,18 +945,18 @@ def test_tokens_are_counted_without_an_image_placeholder(self):
+     def test_reasoning_options_leave_the_prompt_to_the_model(self):
+         frontend = self.frontend()
+         prompts = set()
+-        for options in (
+-            {},
+-            {"reasoning_effort": "none"},
+-            {"reasoning_effort": "high"},
+-            {"chat_template_kwargs": {"enable_thinking": False}},
+-            {"thinking_token_budget": 3},
++        for options, budget in (
++            ({}, None),
++            ({"reasoning_effort": "none"}, None),
++            ({"reasoning_effort": "high"}, None),
++            ({"chat_template_kwargs": {"enable_thinking": False}}, None),
++            ({"thinking_token_budget": 3}, 3),
+         ):
+             with self.subTest(**options):
+                 body = fixtures.chat_body(**options)
+                 job = frontend.prepare(body, deadline=fixtures.FOREVER)
+                 self.assertFalse(job.thinking)
+-                self.assertIsNone(job.thinking_token_budget)
++                self.assertEqual(job.thinking_token_budget, budget)
+                 self.assertIs(job.chat_format, frontend.chat_format)
+                 prompts.add(frontend.apply_template(body, deadline=fixtures.FOREVER))
+         self.assertEqual(prompts, {"<|user|>hello<|assistant|>"})
+@@ -1643,8 +1643,8 @@ def test_models_report_the_efforts_its_template_renders(self):
+ 
+     def test_its_effort_reaches_the_model_but_switches_nothing(self):
+         # Its model opens its reasoning itself, and still reasons at effort
+-        # none: /status reports no switch, and the thinking budget's options,
+-        # which cap a reasoning the generation prompt opens, act on nothing.
++        # none: /status reports no switch, while a thinking budget caps the
++        # reasoning from the tokens the model opens it with.
+         self.assertTrue(INKLING2.reasoning_switch)
+         self.assertFalse(INKLING2.prompt_switches_reasoning)
+         self.assertFalse(self.frontend().reasoning_switch)
+@@ -1868,6 +1868,44 @@ def test_the_started_record_leaves_thinking_to_the_model(self):
+             [record["reasoning"]["effort"] for record in started], [None, "none"]
+         )
+ 
++    def test_a_budget_caps_the_reasoning_the_model_opens(self):
++        # Its model opens the reasoning itself, so the budget starts after
++        # its two opening tokens; its close ends the reasoning, whether calls
++        # may follow or not, as its call opening is the model's message token
++        # that also opens its reasoning.
++        harness = self.harness(
++            fixtures.Plan(self.REASONED),
++            fixtures.Plan(self.REASONED),
++            fixtures.Plan(self.REASONED),
++        )
++        tools = [
++            {
++                "type": "function",
++                "function": {"name": "weather", "parameters": SCHEMAS["weather"]},
++            }
++        ]
++        for options, also_ends in (
++            ({"reasoning_effort": "none"}, 53),
++            ({"tools": tools}, 50),
++            ({"tools": tools, "tool_choice": "none"}, 53),
++        ):
++            with self.subTest(**options):
++                status, _, payload = harness.request(
++                    "POST",
++                    "/v1/chat/completions",
++                    fixtures.chat_body(
++                        max_tokens=32, thinking_token_budget=3, **options
++                    ),
++                )
++                self.assertEqual(status, 200, payload)
++        self.assertEqual(
++            [
++                request.frame.thinking_budget
++                for request in harness.backend.runtime.requests
++            ],
++            [wire.ThinkingBudget(3, (53,), 53, (50, 51))] * 3,
++        )
++
+     def test_chat_completions_read_the_reasoning_and_the_answer(self):
+         harness = self.harness(
+             fixtures.Plan(self.REASONED), fixtures.Plan(self.REASONED)
+diff --git a/dev/tests/server/test_protocol_python.py b/dev/tests/server/test_protocol_python.py
+index 625379996..a6e97719e 100644
+--- a/dev/tests/server/test_protocol_python.py
++++ b/dev/tests/server/test_protocol_python.py
+@@ -40,6 +40,7 @@
+     "thinking_end_count",
+     "thinking_also_ends",
+     "head_tokens",
++    "thinking_start_count",
+ )
+ assert len(REQUEST_FIELDS) == len(p._REQUEST.format) - 1
+ OFFSET = dict(
+@@ -73,7 +74,9 @@ def example_request():
+         generation_prompt_tokens=2,
+         head_tokens=2,
+         cache_salt=0x00112233445566778899AABBCCDDEEFF,
+-        thinking_budget=p.ThinkingBudget(4096, (198, 248069), 248058),
++        thinking_budget=p.ThinkingBudget(
++            4096, (198, 248069), 248058, (200001, 200008)
++        ),
+     )
+ 
+ 
+@@ -566,6 +569,7 @@ def test_request_frame_copies_pixels_once(self):
+                 len(request.thinking_budget.end),
+                 request.thinking_budget.also_ends,
+                 request.head_tokens,
++                len(request.thinking_budget.start),
+             )
+             + struct.pack(f"<{len(request.prompt_tokens)}I", *request.prompt_tokens)
+             # The span's wire fields, in their order; its patch side is not one.
+@@ -582,6 +586,7 @@ def test_request_frame_copies_pixels_once(self):
+             )
+             + request.image_pixels
+             + struct.pack("<2I", *request.thinking_budget.end)
++            + struct.pack("<2I", *request.thinking_budget.start)
+         )
+         header = struct.pack(
+             p._HEADER.format,
+@@ -799,7 +804,8 @@ def test_request_header_and_binary_prompt(self):
+                 int(p.FrameType.REQUEST),
+                 p.REQUEST_FIXED_BYTES
+                 + 4 * len(request.prompt_tokens)
+-                + 4 * len(request.thinking_budget.end),
++                + 4 * len(request.thinking_budget.end)
++                + 4 * len(request.thinking_budget.start),
+             ),
+         )
+         self.assertEqual(
+@@ -846,26 +852,34 @@ def test_request_header_and_binary_prompt(self):
+             struct.unpack_from("<IIIIIIQQ", wire, span_offset),
+             (1, 1, 2, 2, 30, 28, 0x1111222233334444, 0x5555666677778888),
+         )
+-        # The thinking end tokens follow the pixels.
+-        self.assertEqual(wire[span_offset + 40 : -8], image.image_pixels)
++        # The thinking end and start tokens follow the pixels.
++        self.assertEqual(wire[span_offset + 40 : -16], image.image_pixels)
+         self.assertEqual(decode_client(wire), image)
+ 
+     def test_thinking_budget_follows_the_cache_salt(self):
+         offset = p.FRAME_HEADER_BYTES + OFFSET["thinking_tokens"]
+         request = example_request()
+         wire = p.serialize_message(request)
+-        # Its tokens, end token count and also_ends follow the cache salt,
+-        # and its end tokens end the frame.
+-        self.assertEqual(struct.unpack_from("<3I", wire, offset), (4096, 2, 248058))
+-        self.assertEqual(struct.unpack_from("<2I", wire, len(wire) - 8), (198, 248069))
++        # Its tokens, end token count, also_ends, head end and start token
++        # count follow the cache salt, and its end and start tokens end the
++        # frame.
++        self.assertEqual(struct.unpack_from("<5I", wire, offset), (4096, 2, 248058, 2, 2))
++        self.assertEqual(
++            struct.unpack_from("<4I", wire, len(wire) - 16),
++            (198, 248069, 200001, 200008),
++        )
+         self.assertEqual(decode_client(wire), request)
+         # Without a budget the tokens word holds the sentinel, the others are
+-        # zero and no end token follows; a budget of 0 ends thinking at once.
++        # zero and no end or start token follows; a budget of 0 ends thinking
++        # at once.
+         for budget in (
+             None,
+             p.ThinkingBudget(0, (248069,), 248069),
+             p.ThinkingBudget(
+-                7, (198,) * (p.MAX_THINKING_END_TOKENS - 1) + (248069,), 248058
++                7,
++                (198,) * (p.MAX_THINKING_END_TOKENS - 1) + (248069,),
++                248058,
++                (200001, 200008),
+             ),
+         ):
+             with self.subTest(budget=budget):
+@@ -873,9 +887,10 @@ def test_thinking_budget_follows_the_cache_salt(self):
+                 encoded = p.serialize_message(request)
+                 if budget is None:
+                     self.assertEqual(
+-                        struct.unpack_from("<3I", encoded, offset), (0xFFFFFFFF, 0, 0)
++                        struct.unpack_from("<5I", encoded, offset),
++                        (0xFFFFFFFF, 0, 0, 2, 0),
+                     )
+-                    self.assertEqual(len(encoded) + 8, len(wire))
++                    self.assertEqual(len(encoded) + 16, len(wire))
+                 self.assertEqual(decode_client(encoded), request)
+         for budget in (
+             p.ThinkingBudget(0xFFFFFFFF, (248069,), 248069),
+@@ -886,6 +901,15 @@ def test_thinking_budget_follows_the_cache_salt(self):
+             p.ThinkingBudget(4096, (248069,), 1.0),
+             p.ThinkingBudget(4096, (), 248069),
+             p.ThinkingBudget(4096, (198,) * p.MAX_THINKING_END_TOKENS + (248069,), 0),
++            # Its start tokens are token ids within their limit too.
++            p.ThinkingBudget(4096, (248069,), 248069, [200001]),
++            p.ThinkingBudget(4096, (248069,), 248069, (1 << 32,)),
++            p.ThinkingBudget(
++                4096,
++                (248069,),
++                248069,
++                (200001,) * p.MAX_THINKING_START_TOKENS + (200008,),
++            ),
+             # Only the last end token may end thinking.
+             p.ThinkingBudget(4096, (248069, 248069), 248069),
+             p.ThinkingBudget(4096, (248058, 248069), 248058),
+diff --git a/docs/internals.md b/docs/internals.md
+index 17a032125..16611665b 100644
+--- a/docs/internals.md
++++ b/docs/internals.md
+@@ -4016,11 +4016,16 @@ counters include:
+ The engine receives `ignore_eos` as bit 0 of the request frame's flags word and
+ `return_progress` as bit 1; the word rejects undefined bits.
+ 
+-A request that generates in a thinking block may carry a thinking budget: its
++A request whose thinking a budget caps may carry a thinking budget: its
+ tokens, the end tokens the engine selects where it runs out, the last of which
+-closes thinking, and a second token that also ends it, a call's opening where
+-the output may call a tool. The engine counts the thinking tokens it selects,
+-and then the end tokens. In the selection where the budget runs out, one small
++closes thinking, a second token that also ends it, a call's opening where the
++output may call a tool, and the opening tokens of a model that opens its
++reasoning itself, as Flint and Inkling 2 do. The engine counts the thinking
++tokens it selects, and then the end tokens. Where the opening tokens are not
++empty, the engine waits for the output to start with them before it arms the
++budget, selecting one token a cycle so that speculation cannot pass the next
++one; an output that starts otherwise abandons the budget, which caps nothing.
++In the selection where the budget runs out, one small
+ dispatch gives the rows of that depth and deeper the end's tokens, unless a
+ draft token on the row's path up to that depth ended thinking, so acceptance
+ keeps the draft only where it drafted the end. Once no thinking token is left,
+diff --git a/docs/models.md b/docs/models.md
+index a95cb9589..8e1c0d670 100644
+--- a/docs/models.md
++++ b/docs/models.md
+@@ -1355,10 +1355,13 @@ Inkling 2's template renders as shipped, and tells the model the request's
+ effort in a system message before the first message that is not one
+ (`Thinking effort level: 0.9` unless the request names one; none and
+ `enable_thinking: false` render 0): `/v1/models` lists its efforts, and
+-`--reasoning-effort` sets every request's. A thinking budget caps only
+-reasoning the generation prompt opens, so it caps nothing here, as for Flint.
+-Reasoning the model writes after text stays where it is in Messages and
+-Responses, and joins the rest in Chat Completions' `reasoning_content`.
++`--reasoning-effort` sets every request's. A thinking budget caps the
++reasoning from the opening tokens the model writes itself
++(`<|message_model|><|content_thinking|>`); where it answers without opening
++reasoning, the budget caps nothing. The opening tokens count against the
++output limit before the budget. Reasoning the model writes after text stays
++where it is in Messages and Responses, and joins the rest in Chat Completions'
++`reasoning_content`.
+ 
+ Flint's template renders as shipped: its roles, the tools block it adds before
+ the first message that is not a system message, and where a later system
+diff --git a/docs/server.md b/docs/server.md
+index 095f17e14..bea5cb274 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -1592,18 +1592,20 @@ splash serve --model mlx-community/Qwen3.8-27B-4bit --thinking-token-budget 1200
+   --thinking-end-text $'\n\nConsidering the limited time, I have to give the solution based on the thinking directly now.\n</think>'
+ ```
+ 
+-A budget applies only where generation starts in a thinking block, and one the
+-output limit reaches first changes nothing; the output limit can also cut the
+-end short. Where the context leaves a request less room than its output limit,
++A budget applies where generation starts in a thinking block, or where the
++model opens one itself with its chat format's opening tokens, as Flint and
++Inkling 2 do: the budget counts the thinking tokens after those opening
++tokens, and where the output starts otherwise, it caps nothing. One the output
++limit reaches first changes nothing; the output limit can also cut the end
++short. The opening tokens count against the output limit before the budget and
++the answer. Where the context leaves a request less room than its output limit,
+ the budget keeps its share of that room, and the answer the rest, a limit past
+ the budget plus the room counting as the budget plus the room: a budget of
+ 24,576 under a limit of 32,768 with 20,000 tokens of context left ends thinking
+ at 15,000, and one of 8,192 under a limit of 2,147,483,647 with 122,072 left at
+-7,676. A model that opens its thinking itself, as Flint and Inkling 2 do,
+-never starts in one, and a budget caps nothing for it: the family's option
+-report (`install/families.py`), which the app reads, lists
+-`--thinking-token-budget` and `--thinking-end-text` as acting on none of its
+-models. Where the output may call a tool, a
++7,676. The family's option report (`install/families.py`), which the app reads,
++offers `--thinking-token-budget` and `--thinking-end-text` to a family whose
++prompt or model opens the reasoning. Where the output may call a tool, a
+ call's opening ends thinking too, so the end never lands inside a call. The
+ engine takes any `<tool_call>` token for that opening, while the reply's
+ reasoning ends only where `<tool_call>` is followed by `\n<function=`: a stray
+diff --git a/install/families.py b/install/families.py
+index ae9670770..f962957cb 100644
+--- a/install/families.py
++++ b/install/families.py
+@@ -161,6 +161,10 @@ def option_report(engine_facts):
+             "vision": family.vision,
+             "reasoning_switch": family.chat_format.reasoning_switch,
+             "prompt_switches_reasoning": family.chat_format.prompt_switches_reasoning,
++            # A budget caps the reasoning a generation prompt opens, and a
++            # model that opens its reasoning itself (think_start_ids).
++            "thinking_budget": family.chat_format.prompt_switches_reasoning
++            or bool(family.chat_format.think_start_ids),
+         }
+         report[family.name] = {
+             "unusable": [flag for flag, fact in needs.items() if not facts[fact]],
+diff --git a/runtime/engine/Engine.cpp b/runtime/engine/Engine.cpp
+index b34bd9150..e36e371df 100644
+--- a/runtime/engine/Engine.cpp
++++ b/runtime/engine/Engine.cpp
+@@ -120,7 +120,9 @@ void Engine::submit(EngineRequest value) {
+       throw std::invalid_argument(reason);
+     if (std::any_of(value.thinkingBudget->end.begin(),
+                     value.thinkingBudget->end.end(), outOfVocabulary) ||
+-        outOfVocabulary(value.thinkingBudget->alsoEnds))
++        outOfVocabulary(value.thinkingBudget->alsoEnds) ||
++        std::any_of(value.thinkingBudget->start.begin(),
++                    value.thinkingBudget->start.end(), outOfVocabulary))
+       throw std::invalid_argument("thinking end token is out of vocabulary");
+   }
+   if (!value.images.empty() && !config_.maxImagePatches) {
+diff --git a/runtime/engine/Protocol.cpp b/runtime/engine/Protocol.cpp
+index 3ce37870d..46cd7e57b 100644
+--- a/runtime/engine/Protocol.cpp
++++ b/runtime/engine/Protocol.cpp
+@@ -389,6 +389,10 @@ std::optional<ProtocolIssue> validateRequest(const RequestFrame &request,
+                      "thinking end token count must be in [1, " +
+                          std::to_string(kMaximumThinkingEndTokens) + "]");
+     }
++    if (request.thinkingBudget->start.size() > kMaximumThinkingStartTokens) {
++      return invalid(IssueCode::InvalidCount,
++                     "thinking start token count exceeds its limit");
++    }
+     // Thinking ends where its end does, and nowhere inside it.
+     if (const char *reason = request.thinkingBudget->unusable())
+       return invalid(IssueCode::InvalidCount, reason);
+@@ -803,6 +807,7 @@ ProtocolResult<ClientMessage> decodeRequest(std::vector<uint8_t> &&payload,
+   uint32_t imageSpanCount = 0;
+   uint32_t scoreCount = 0;
+   uint32_t thinkingEndCount = 0;
++  uint32_t thinkingStartCount = 0;
+   ThinkingBudget thinking;
+   if (!reader.u64(request.requestId) || !reader.u8(priority) ||
+       !reader.u8(constraint) ||
+@@ -822,7 +827,8 @@ ProtocolResult<ClientMessage> decodeRequest(std::vector<uint8_t> &&payload,
+       !reader.u32(request.flags) || !reader.u64(request.cacheSalt.lo) ||
+       !reader.u64(request.cacheSalt.hi) || !reader.u32(thinking.tokens) ||
+       !reader.u32(thinkingEndCount) || !reader.u32(thinking.alsoEnds) ||
+-      !reader.u32(request.headTokens)) {
++      !reader.u32(request.headTokens) ||
++      !reader.u32(thinkingStartCount)) {
+     return failure<ClientMessage>(
+         makeIssue(FailureClass::ProtocolFatal, IssueCode::InvalidPayloadLength,
+                   0, "request fixed payload is truncated"));
+@@ -830,15 +836,20 @@ ProtocolResult<ClientMessage> decodeRequest(std::vector<uint8_t> &&payload,
+   request.priority = static_cast<RequestPriority>(priority);
+   request.constraint = static_cast<ConstraintMode>(constraint);
+   if (thinking.tokens == kNoThinkingBudget &&
+-      (thinkingEndCount || thinking.alsoEnds))
++      (thinkingEndCount || thinking.alsoEnds || thinkingStartCount))
+     return failure<ClientMessage>(
+         requestIssue(IssueCode::InvalidCount, request.requestId,
+-                     "thinking end tokens need a thinking budget"));
++                     "thinking start and end tokens need a thinking budget"));
+   if (thinkingEndCount > kMaximumThinkingEndTokens) {
+     return failure<ClientMessage>(
+         requestIssue(IssueCode::InvalidCount, request.requestId,
+                      "thinking end token count exceeds its limit"));
+   }
++  if (thinkingStartCount > kMaximumThinkingStartTokens) {
++    return failure<ClientMessage>(
++        requestIssue(IssueCode::InvalidCount, request.requestId,
++                     "thinking start token count exceeds its limit"));
++  }
+   if (scoreCount > ExecutionLimits::maximumScoreOptions) {
+     return failure<ClientMessage>(
+         requestIssue(IssueCode::InvalidCount, request.requestId,
+@@ -874,14 +885,16 @@ ProtocolResult<ClientMessage> decodeRequest(std::vector<uint8_t> &&payload,
+   }
+   const size_t pixelsOffset = payload.size() - reader.remaining();
+   const uint64_t wordBytes =
+-      (uint64_t{scoreCount} + thinkingEndCount) * sizeof(uint32_t);
++      (uint64_t{scoreCount} + thinkingEndCount + thinkingStartCount) *
++      sizeof(uint32_t);
+   if (reader.remaining() != pixelBytes + wordBytes ||
+       !reader.skip(pixelBytes) ||
+       !reader.words(scoreCount, request.scoreTokens) ||
+-      !reader.words(thinkingEndCount, thinking.end)) {
++      !reader.words(thinkingEndCount, thinking.end) ||
++      !reader.words(thinkingStartCount, thinking.start)) {
+     return failure<ClientMessage>(
+         requestIssue(IssueCode::InvalidPayloadLength, request.requestId,
+-                     "image pixel, score or thinking end payload does not "
++                     "image pixel, score or thinking token payload does not "
+                      "match its counts"));
+   }
+   if (thinking.tokens != kNoThinkingBudget)
+diff --git a/runtime/engine/Protocol.hpp b/runtime/engine/Protocol.hpp
+index c09670337..be712fb20 100644
+--- a/runtime/engine/Protocol.hpp
++++ b/runtime/engine/Protocol.hpp
+@@ -18,7 +18,7 @@
+ // pins the bytes both sides agree on.
+ namespace splash::protocol {
+ 
+-inline constexpr uint16_t kProtocolVersion = 17;
++inline constexpr uint16_t kProtocolVersion = 18;
+ // A frame is its header, the magic "SPLH", the u16 protocol version, the
+ // u16 FrameType and the u64 payload length, then the payload.
+ inline constexpr size_t kFrameHeaderBytes = 16;
+@@ -140,14 +140,16 @@ validateLimits(const ProtocolLimits &limits);
+ //  106 u32 thinking end token count, u32 thinkingBudget.alsoEnds, zero
+ //      without a budget
+ //  114 u32 headTokens
++//  118 u32 thinking start token count, zero without a self-opening budget
+ // then the prompt tokens, the 40-byte image spans (u32 offset, tokens, grid
+ // height and width in patches, content height and width in pixels, u64 digest
+-// low and high halves), the image pixels, the score tokens and the thinking
+-// end tokens.
+-inline constexpr uint64_t kRequestFixedBytes = 118;
++// low and high halves), the image pixels, the score tokens, the thinking
++// end tokens and the thinking start tokens.
++inline constexpr uint64_t kRequestFixedBytes = 122;
+ inline constexpr uint32_t kNoThinkingBudget = 0xFFFFFFFFU;
+-// A thinking budget's end holds 1 to this many tokens.
++// A thinking budget's end and start hold 1 to this many tokens.
+ inline constexpr uint32_t kMaximumThinkingEndTokens = 64;
++inline constexpr uint32_t kMaximumThinkingStartTokens = 8;
+ 
+ // The request flags word holds the RequestFlag bits and this one, which asks
+ // for PromptProgressEvents while the prompt prefills.
+@@ -189,7 +191,8 @@ struct RequestFrame {
+   uint32_t flags = 0;
+   // The request's cache_salt as the server hashed it; zero without one.
+   engine::CacheSalt cacheSalt;
+-  // Only a request that generates inside a thinking block has one; a score
++  // Only a request whose thinking a budget caps has one, whether the
++  // generation prompt opened it or the model opens it itself; a score
+   // request never does.
+   std::optional<ThinkingBudget> thinkingBudget;
+ 
+diff --git a/runtime/model/Model.hpp b/runtime/model/Model.hpp
+index 59cdef3c7..68d8e6e93 100644
+--- a/runtime/model/Model.hpp
++++ b/runtime/model/Model.hpp
+@@ -123,11 +123,21 @@ struct SamplingParameters final {
+ // admits the end; the target then selects the `end` tokens in order, the
+ // last of which closes the block. Thinking also ends where the request
+ // selects that close or `alsoEnds` first, such as a tool call's opening that
+-// follows thinking directly; no other end token is either.
++// follows thinking directly; no other end token is either. Where `start` is
++// not empty, the model opens the thinking itself: the budget counts only
++// where its output begins with those tokens, from the first one after them,
++// and the request does not think under it where its output begins otherwise.
+ struct ThinkingBudget final {
++  ThinkingBudget() = default;
++  ThinkingBudget(uint32_t tokens, std::vector<uint32_t> end, uint32_t alsoEnds,
++                 std::vector<uint32_t> start = {})
++      : tokens(tokens), end(std::move(end)), alsoEnds(alsoEnds),
++        start(std::move(start)) {}
++
+   uint32_t tokens = 0;
+   std::vector<uint32_t> end;
+   uint32_t alsoEnds = 0;
++  std::vector<uint32_t> start;
+ 
+   // Why the target cannot end thinking with this budget: no end tokens, or
+   // one before the last that would end thinking itself. Null when it can.
+diff --git a/runtime/model/Runtime.cpp b/runtime/model/Runtime.cpp
+index 5a99731b5..a237fc961 100644
+--- a/runtime/model/Runtime.cpp
++++ b/runtime/model/Runtime.cpp
+@@ -375,10 +375,13 @@ struct Runtime::Impl {
+     // While the request thinks under a budget (ModelRequest::thinkingBudget),
+     // that budget with the thinking tokens it may still select and, once
+     // they ran out, the tokens of its end it selected; none once thinking
+-    // ended.
++    // ended. `startMatched` is how many of a self-opening budget's start
++    // tokens its output has matched, which is all of them, none, where the
++    // prompt opened the reasoning.
+     struct Thinking final {
+       ThinkingBudget budget;
+       uint32_t endSelected = 0;
++      uint32_t startMatched = 0;
+     };
+     std::optional<Thinking> thinking;
+     // A constrained request's final prompt row, held from its prompt's end
+@@ -1556,7 +1559,8 @@ struct Runtime::Impl {
+   // whose mask admits it.
+   static ops::SamplingPolicy samplingPolicy(const Request &entry) noexcept {
+     std::optional<ops::ThinkingCutoff> cutoff;
+-    if (entry.thinking) {
++    if (entry.thinking &&
++        entry.thinking->startMatched == entry.thinking->budget.start.size()) {
+       const ThinkingBudget &budget = entry.thinking->budget;
+       cutoff = ops::ThinkingCutoff{
+           budget.tokens,
+@@ -1648,6 +1652,18 @@ struct Runtime::Impl {
+       if (!entry.thinking)
+         break;
+       ThinkingBudget &budget = entry.thinking->budget;
++      // A self-opening budget waits for the output to begin with its start
++      // tokens. The lane selects one token a cycle until it has them
++      // (submitDecodeBatch), so the match is whole here; an output that
++      // begins otherwise is not this budget's thinking, and it caps nothing.
++      if (entry.thinking->startMatched < budget.start.size()) {
++        if (token != budget.start[entry.thinking->startMatched]) {
++          entry.thinking.reset();
++          break;
++        }
++        ++entry.thinking->startMatched;
++        continue;
++      }
+       if (token == budget.end.back() || token == budget.alsoEnds)
+         entry.thinking.reset();
+       else if (budget.tokens)
+@@ -4208,8 +4224,17 @@ Runtime::decodeAsync(const BatchPlan &plan,
+     // rows below propose.
+     const ops::SamplingPolicy policy = Impl::samplingPolicy(entry);
+     const std::optional<ops::ThinkingCutoff> &cutoff = policy.thinkingCutoff;
++    // A self-opening budget's lane selects one token a cycle until its start
++    // tokens are matched, as the match is checked on the host after a
++    // selection: no proposal may pass the next start token.
++    const bool opening = entry.thinking &&
++        entry.thinking->startMatched < entry.thinking->budget.start.size();
+     const uint32_t left = impl_->verifyBudget ? remaining : kDecodeRows;
+-    depths[lane] = std::min({left, kDecodeRows, cutoff && cutoff->row ? cutoff->row + 1 : kDecodeRows}) - 1;
++    depths[lane] = opening ? 0
++                           : std::min({left, kDecodeRows,
++                                       cutoff && cutoff->row ? cutoff->row + 1
++                                                             : kDecodeRows}) -
++                                 1;
+     proposals[lane] = impl_->proposeChain(entry, lane, policy, depths[lane]);
+     curves[lane] = impl_->laneCurve(entry, proposals[lane], depths[lane]);
+     // The rows the lane holds: its anchor and its tree to its depth, or, for
+@@ -4247,6 +4272,12 @@ Runtime::decodeAsync(const BatchPlan &plan,
+     // At most the rows the step may give the lane: its cap, and the step's
+     // rows past a row of each other lane.
+     laneResult.maximumRetained = std::min({remaining, step.laneCap, step.rows - (width - 1)});
++    // An unmatched self-opening budget counts the output one token a cycle,
++    // so no row past the next start token can be selected before it is
++    // known.
++    if (entry.thinking &&
++        entry.thinking->startMatched < entry.thinking->budget.start.size())
++      laneResult.maximumRetained = std::min(laneResult.maximumRetained, 1U);
+     laneResult.forcedChain = proposals[lane].forced;
+     if (const auto cutoff = Impl::samplingPolicy(entry).thinkingCutoff) {
+       laneResult.endDrafts = cutoff->replacedProposals();
+diff --git a/server/backend.py b/server/backend.py
+index 8348dc5bb..e73b8d0d6 100644
+--- a/server/backend.py
++++ b/server/backend.py
+@@ -1172,16 +1172,22 @@ def _thinking_budget(self, job):
+             # limit past the budget plus the room counts as the budget plus the
+             # room.
+             budget = budget * max_new // min(requested, budget + max_new)
+-        # A budget the output limit reaches first closes nothing.
+-        if budget is None or budget >= max_new:
++        if budget is None:
+             return None
++        # A budget the output limit reaches first closes nothing, and a model
++        # that opens the reasoning itself spends the opening's tokens before
++        # it.
+         chat_format = job.chat_format
++        opening = 0 if job.thinking else len(chat_format.think_start_ids)
++        if budget + opening >= max_new:
++            return None
+         return wire.ThinkingBudget(
+             budget,
+             self.thinking_end or (chat_format.think_end_id,),
+             chat_format.call_open_id
+             if job.may_call_tools and chat_format.calls_end_reasoning
+             else chat_format.think_end_id,
++            chat_format.think_start_ids if opening else (),
+         )
+ 
+     def release_weights(self, timeout=5.0):
+diff --git a/server/chat_format.py b/server/chat_format.py
+index 9657ffbed..0ccf86388 100644
+--- a/server/chat_format.py
++++ b/server/chat_format.py
+@@ -317,7 +317,8 @@ def prompt_switches_reasoning(self):
+         the reasoning or leaves it out (Qwen's). A model that opens its
+         reasoning itself (think_start_ids) reasons as it decides, at most
+         told the effort (Inkling 2's, which still reasons at none), and no
+-        generation starts in its reasoning, which a thinking budget caps."""
++        generation starts in its reasoning: a thinking budget counts it from
++        those tokens, where the output begins with them."""
+         return self.reasoning_switch and not self.think_start_ids
+ 
+ 
+diff --git a/server/frontend.py b/server/frontend.py
+index 5854e1f2d..90dc0d3e1 100644
+--- a/server/frontend.py
++++ b/server/frontend.py
+@@ -1018,7 +1018,13 @@ def chat_job(
+                 prompt.template_effort,
+             ),
+             chat_format=self.chat_format,
+-            thinking_token_budget=options.thinking_token_budget if thinking else None,
++            # A generation prompt that opens the reasoning (thinking) or a
++            # model that opens it itself (think_start_ids) is a budget's.
++            thinking_token_budget=(
++                options.thinking_token_budget
++                if thinking or self.chat_format.think_start_ids
++                else None
++            ),
+             tool_policy=tool_policy,
+             response_validator=response_validator,
+             response_format=body.get("response_format"),
+diff --git a/server/protocol.py b/server/protocol.py
+index 12d7fcaf0..6efbc0dbc 100644
+--- a/server/protocol.py
++++ b/server/protocol.py
+@@ -16,7 +16,7 @@
+ from enum import IntEnum, IntFlag
+ from typing import TypeAlias
+ 
+-PROTOCOL_VERSION = 17
++PROTOCOL_VERSION = 18
+ # A frame is its header, the magic, the protocol version, the frame type and
+ # the payload length, then the payload.
+ FRAME_HEADER_BYTES = 16
+@@ -26,8 +26,10 @@
+ # final-position logit per requested token, in request order.
+ MIN_SCORE_TOKENS = 2
+ MAX_SCORE_TOKENS = 255
+-# A thinking budget's end holds 1 to this many tokens.
++# A thinking budget's end holds 1 to this many tokens, and its start, where
++# the model opens the reasoning itself, at most this many.
+ MAX_THINKING_END_TOKENS = 64
++MAX_THINKING_START_TOKENS = 8
+ # Patches per image, the most the vision encoder takes; the server's pixel
+ # cap may allow fewer.
+ MAX_IMAGE_PATCHES = 16384
+@@ -52,7 +54,7 @@
+ _HEADER = struct.Struct("<4sHHQ")
+ # Replay can update the integer deadlines without decoding sampling floats.
+ _REQUEST_HEAD = struct.Struct("<QBBQQ")
+-_REQUEST = struct.Struct(_REQUEST_HEAD.format + "IIIffIffffQIIIQQIIII")
++_REQUEST = struct.Struct(_REQUEST_HEAD.format + "IIIffIffffQIIIQQIIIII")
+ _IMAGE_SPAN = struct.Struct("<IIIIIIQQ")
+ # Cancel and Stop: one request id.
+ _REQUEST_END = struct.Struct("<Q")
+@@ -84,7 +86,7 @@
+     and sys.byteorder == "little"
+ )
+ assert _HEADER.size == FRAME_HEADER_BYTES
+-assert _REQUEST.size == 118
++assert _REQUEST.size == 122
+ assert _IMAGE_SPAN.size == 40
+ assert _READY.size == 21
+ assert _START.size == 27
+@@ -272,15 +274,19 @@ def pixel_bytes(self) -> int:
+ 
+ @dataclass(slots=True, frozen=True)
+ class ThinkingBudget:
+-    """A request that generates inside a thinking block may select at most
+-    `tokens` thinking tokens; the engine then selects the `end` tokens in
+-    order, the last of which closes the block. Thinking also ends where the
+-    request selects that close or `also_ends` first, such as a tool call's
+-    opening that follows thinking directly; no other end token is either."""
++    """A request whose thinking a budget caps may select at most `tokens`
++    thinking tokens; the engine then selects the `end` tokens in order, the
++    last of which closes the block. Thinking also ends where the request
++    selects that close or `also_ends` first, such as a tool call's opening
++    that follows thinking directly; no other end token is either. `start`,
++    where not empty, is the tokens the model opens its reasoning with itself:
++    the budget counts from after them, and only where the output begins with
++    them."""
+ 
+     tokens: int
+     end: tuple[int, ...]
+     also_ends: int
++    start: tuple[int, ...] = ()
+ 
+ 
+ # The request frame's thinking budget tokens without one.
+@@ -304,7 +310,7 @@ class RequestFrame:
+     image_pixels: bytes
+     # Option token ids for score-only requests; empty means ordinary
+     # generation. Score tokens serialize after the image pixel bytes, and a
+-    # thinking budget's end tokens after them.
++    # thinking budget's end tokens and start tokens after them.
+     score_tokens: tuple[int, ...]
+     # Trailing prompt tokens of the chat template's generation prompt; zero
+     # when unknown. It must leave at least one prompt token.
+@@ -940,17 +946,24 @@ def _validated_request(
+         _fail_request(IssueCode.INVALID_SAMPLING, str(error), request_id)
+     thinking = request.thinking_budget
+     end = array.array("I")
++    start = array.array("I")
+     if thinking is not None:
+         try:
+             if scores:
+                 raise ValueError("score requests take no thinking budget")
+             _integer(thinking.tokens, 0, _NO_THINKING_BUDGET - 1, "thinking budget")
+             end = _words(thinking.end, "thinking end tokens")
++            start = _words(thinking.start, "thinking start tokens")
+             also_ends = _u32(thinking.also_ends, "thinking end token")
+             if not 1 <= len(end) <= MAX_THINKING_END_TOKENS:
+                 raise ValueError(
+                     f"thinking end token count must be in [1, {MAX_THINKING_END_TOKENS}]"
+                 )
++            if len(start) > MAX_THINKING_START_TOKENS:
++                raise ValueError(
++                    "thinking start token count must be at most "
++                    f"{MAX_THINKING_START_TOKENS}"
++                )
+             # Thinking ends where its end does, and nowhere inside it.
+             if end[-1] in end[:-1] or also_ends in end[:-1]:
+                 raise ValueError("only the last thinking end token may end thinking")
+@@ -976,7 +989,7 @@ def _validated_request(
+         _integer(request.cache_salt, 0, (1 << 128) - 1, "cache salt")
+     except ValueError as error:
+         _fail_request(IssueCode.INTEGER_OVERFLOW, str(error), request_id)
+-    return prompt, scores, sampling, end
++    return prompt, scores, sampling, end, start
+ 
+ 
+ def _mask_payload(values):
+@@ -999,13 +1012,14 @@ def _frame(frame_type: FrameType, payload_bytes: int) -> bytearray:
+ def _request_frame(request: RequestFrame) -> bytearray:
+     """The whole request frame, header included, in one buffer that each part
+     is copied into once: image pixels run to hundreds of MiB."""
+-    prompt, scores, sampling, end = _validated_request(request)
++    prompt, scores, sampling, end, start = _validated_request(request)
+     prompt_offset = FRAME_HEADER_BYTES + _REQUEST.size
+     spans_offset = prompt_offset + 4 * len(prompt)
+     pixels_offset = spans_offset + _IMAGE_SPAN.size * len(request.image_spans)
+     scores_offset = pixels_offset + len(request.image_pixels)
+     end_offset = scores_offset + 4 * len(scores)
+-    payload_bytes = end_offset + 4 * len(end) - FRAME_HEADER_BYTES
++    start_offset = end_offset + 4 * len(end)
++    payload_bytes = start_offset + 4 * len(start) - FRAME_HEADER_BYTES
+     if issue := _payload_length_issue(FrameType.REQUEST, payload_bytes):
+         _fail_request(issue.code, issue.message, request.request_id)
+     frame = _frame(FrameType.REQUEST, payload_bytes)
+@@ -1037,6 +1051,7 @@ def _request_frame(request: RequestFrame) -> bytearray:
+             )
+         ),
+         request.head_tokens,
++        len(start),
+     )
+     for index, span in enumerate(request.image_spans):
+         _IMAGE_SPAN.pack_into(
+@@ -1056,7 +1071,8 @@ def _request_frame(request: RequestFrame) -> bytearray:
+         view[prompt_offset:spans_offset] = memoryview(prompt).cast("B")
+         view[pixels_offset:scores_offset] = request.image_pixels
+         view[scores_offset:end_offset] = memoryview(scores).cast("B")
+-        view[end_offset:] = memoryview(end).cast("B")
++        view[end_offset:start_offset] = memoryview(end).cast("B")
++        view[start_offset:] = memoryview(start).cast("B")
+     return frame
+ 
+ 
+diff --git a/server/serve_options.py b/server/serve_options.py
+index d03e45073..e4f61cb14 100644
+--- a/server/serve_options.py
++++ b/server/serve_options.py
+@@ -514,8 +514,10 @@ class ServeOption:
+     # the facts install/families.py reports: a fact of its layout, as the
+     # engine gives it (experts, recurrent_state, ple_table, sparse_kv,
+     # dense_ffn), or of its release (vision; reasoning_switch, its chat
+-    # format's effort reaching the model, and prompt_switches_reasoning, the
+-    # effort turning its reasoning on and off). None: every model.
++    # format's effort reaching the model; prompt_switches_reasoning, the
++    # effort turning its reasoning on and off; and thinking_budget, whether
++    # the prompt or the model opens the reasoning a budget caps). None:
++    # every model.
+     needs: str | None = None
+ 
+     @property
+@@ -872,7 +874,7 @@ def default(self):
+             "SPLASH_THINKING_TOKEN_BUDGET, else no cap)",
+         ),
+         environment="SPLASH_THINKING_TOKEN_BUDGET",
+-        needs="prompt_switches_reasoning",
++        needs="thinking_budget",
+     ),
+     ServeOption(
+         "--thinking-end-text",
+@@ -886,7 +888,7 @@ def default(self):
+             "after a reasoning)",
+         ),
+         environment="SPLASH_THINKING_END_TEXT",
+-        needs="prompt_switches_reasoning",
++        needs="thinking_budget",
+     ),
+     ServeOption(
+         "--chat-template-file",

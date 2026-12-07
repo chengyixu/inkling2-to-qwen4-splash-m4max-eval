@@ -1,0 +1,1026 @@
+diff --git a/dev/tests/engine/native_arguments_test.cpp b/dev/tests/engine/native_arguments_test.cpp
+index 004b22150..fb698da46 100644
+--- a/dev/tests/engine/native_arguments_test.cpp
++++ b/dev/tests/engine/native_arguments_test.cpp
+@@ -155,6 +155,7 @@ void testServerCommandLines(const char *path) {
+       {"disable_ane", [](NativeArguments &read) { read.neuralEngine = false; }},
+       {"recalibrate_ane", [](NativeArguments &read) { read.recalibrateAne = true; }},
+       {"activations_bf16", [](NativeArguments &read) { read.int8Activations = ops::Int8Activations::Off; }},
++      {"loop_cd", [](NativeArguments &read) { read.loopCD = true; }},
+       {"verify_rows_all", [](NativeArguments &read) { read.verifyRows = model::VerifyRows::All; }},
+       // The defaults the server leaves out are the engine's: each meaning
+       // names the value, so a change of the engine's default fails it.
+@@ -218,7 +219,8 @@ void testServerCommandLines(const char *path) {
+            read.pleMemory == meant.pleMemory &&
+            read.expertMemory == meant.expertMemory && read.sparseKvMemory == meant.sparseKvMemory &&
+            read.kvSpillAlways == meant.kvSpillAlways && read.kvWindowTrim == meant.kvWindowTrim &&
+-           read.verifyRows == meant.verifyRows && read.int8Activations == meant.int8Activations &&
++           read.loopCD == meant.loopCD && read.verifyRows == meant.verifyRows &&
++           read.int8Activations == meant.int8Activations &&
+            read.lanes == meant.lanes;
+   };
+   const auto golden = readGolden(path);
+@@ -261,6 +263,9 @@ void testVerifyRows() {
+   require(parse(model, {"auto", "auto"}).verifyRows == model::VerifyRows::Auto &&
+               parse(model, {"auto", "auto", "--verify-rows", "auto"}).verifyRows == model::VerifyRows::Auto,
+           "--verify-rows auto was not the engine's rule");
++  require(!parse(model, {"auto", "auto"}).loopCD &&
++              !parse(model, {"auto", "auto", "--loop-cd", "off"}).loopCD,
++          "LoopCD must be off by default and accept explicit off");
+ }
+ 
+ // The stores' memory is the planner's unless set, which the server writes
+diff --git a/dev/tests/engine/native_command_golden.txt b/dev/tests/engine/native_command_golden.txt
+index 7ad43ecf0..5a0e56ae0 100644
+--- a/dev/tests/engine/native_command_golden.txt
++++ b/dev/tests/engine/native_command_golden.txt
+@@ -33,6 +33,7 @@ activations_bf16 | --activations bf16 | auto auto --activations bf16
+ activations_auto | --activations auto | auto auto
+ verify_rows_all | --verify-rows all | auto auto --verify-rows all
+ verify_rows_auto | --verify-rows auto | auto auto
++loop_cd | --loop-cd | auto auto --loop-cd on
+ max_concurrent_requests | --max-concurrent-requests 8 | auto auto --max-concurrent-requests 8
+ max_concurrent_requests_default | --max-concurrent-requests 4 | auto auto
+ kv_format_default | --kv-format int8 | auto auto
+diff --git a/dev/tests/engine/target_sampling_metal_test.mm b/dev/tests/engine/target_sampling_metal_test.mm
+index 4c7d7152d..82e017d1c 100644
+--- a/dev/tests/engine/target_sampling_metal_test.mm
++++ b/dev/tests/engine/target_sampling_metal_test.mm
+@@ -3578,6 +3578,44 @@ void penaltyLifecycle() {
+   }
+ }
+ 
++void loopCD(MetalBackend &backend) {
++  constexpr uint32_t vocabulary = 32;
++  const Batch batch = makeBatch(backend, vocabulary, 2);
++  const auto amateur = allocate(backend, 2 * vocabulary * sizeof(float));
++  const auto reset = [&] {
++    std::fill_n(batch.logits(), 2 * vocabulary, -20.0F);
++    for (uint32_t lane = 0; lane < 2; ++lane) {
++      batch.row(lane)[0] = 10.0F;
++      batch.row(lane)[1] = 9.0F;
++      batch.row(lane)[2] = 7.0F;
++    }
++    auto *early = static_cast<float *>(amateur.contents());
++    std::fill_n(early, 2 * vocabulary, 0.0F);
++    early[0] = 10.0F;
++    early[2] = -30.0F; // wins only if the plausibility gate is missing
++  };
++  std::array<SamplingPolicy, 2> policies{};
++  const Sampling sampling(vocabulary);
++  const auto select = [&] {
++    CommandGraph graph;
++    sampling.addInitial(graph, policies, batch.buffers, initialRows(2, 0, 1), {}, {},
++                        {amateur, 1, 0.2F, -2.302585093F});
++    static_cast<void>(backend.submitCommandAsync(graph.dispatches()).wait());
++  };
++  reset();
++  select();
++  require(batch.outputTokens()[0] == 1 && batch.outputTokens()[1] == 0 &&
++              batch.row(1)[0] == 10.0F && batch.row(1)[2] == 7.0F,
++          "LoopCD should rerank plausible tokens only on its generation lanes");
++
++  reset();
++  policies[0].constrained = true;
++  batch.masks()[0] = 1u << 2;
++  select();
++  require(batch.outputTokens()[0] == 2 && batch.row(0)[2] == 7.0F,
++          "LoopCD should preserve the expert row if the grammar admits no plausible tokens");
++}
++
+ } // namespace
+ 
+ int main(int argc, char **argv) {
+@@ -3594,6 +3632,8 @@ int main(int argc, char **argv) {
+     stage = "recursive rejection sampling";
+     recursiveRejectionSampling();
+     MetalBackend backend(argv[1]);
++    stage = "LoopCD";
++    loopCD(backend);
+     stage = "invalid penalties";
+     invalidPenalties(backend);
+     stage = "buffer extents";
+diff --git a/dev/tests/server/test_serve_options.py b/dev/tests/server/test_serve_options.py
+index 2cc55bd62..ebd938e52 100644
+--- a/dev/tests/server/test_serve_options.py
++++ b/dev/tests/server/test_serve_options.py
+@@ -126,6 +126,7 @@ def values(flag, accepted, refused, repeatable=False):
+     "--activations": values(
+         "--activations", {"auto": "auto", "bf16": "bf16"}, ("", "on", "off", "BF16")
+     ),
++    "--loop-cd": ([(["--loop-cd"], True)], [["--loop-cd=on"]]),
+     "--verify-rows": values(
+         "--verify-rows",
+         {"auto": "auto", "all": "all"},
+diff --git a/docs/models.md b/docs/models.md
+index 44ab3036d..2f6e12ba2 100644
+--- a/docs/models.md
++++ b/docs/models.md
+@@ -481,6 +481,26 @@ inputs (next-token KL 2.8e-4 against bf16, 13-16% less time a decode cycle on a
+ 20-core M5 Pro), which `--activations bf16` turns off
+ ([server options](server.md#server-options)).
+ 
++## Loop-wise contrastive decoding
++
++Add `--loop-cd` to your `splash serve` command to opt in to
++[LoopCD](https://arxiv.org/html/2609.24196v1). It is off by default and
++currently supports only Thinking Machines' Inkling-2-Mini (including its
++supported quantizations).
++
++The full target is the expert. The amateur reads Inkling's residual stack
++and output head after the first of its three loop passes, skipping the coda.
++Generation subtracts 0.2 times the amateur logits from the expert logits,
++keeping only tokens with at least 10% of the expert's most likely token's
++probability. If grammar or stop-token exclusions leave none, it falls back
++to the ordinary expert distribution under those constraints. Drafting and
++score-only requests are unchanged.
++
++Inkling was not evaluated in the paper. This experimental setting can change
++outputs and uses an extra vocabulary projection per verification step.
++Model profiles are listed in `runtime/model/ModelDescriptor.hpp`; a new
++architecture also needs to implement its early readout.
++
+ ## Drafts
+ 
+ Every model decodes with a DFlash2 draft. Each family names the repository
+diff --git a/docs/server.md b/docs/server.md
+index 4489136bd..a68a1058d 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -201,6 +201,7 @@ paths for `--model-dir`, `--draft-model` and `--mmproj`.
+ | `--disable-ane` | Off | Prefill on the GPU alone. By default a dense model's long prompts also use the Neural Engine when that is faster. See [Neural Engine prefill](internals.md#neural-engine-prefill). |
+ | `--recalibrate-ane` | Off | Calibrate the Neural Engine's share of long prompts again at this start instead of taking the one this Mac kept, as after a start beside another client of the Neural Engine; needs the Neural Engine, which `--disable-ane` turns off. See [Neural Engine prefill](internals.md#neural-engine-prefill). |
+ | `--activations` | `auto` | On M5 and later Macs, whose GPUs multiply int8 at twice their bf16 rate, `auto` rounds activations to int8 where that is faster and leaves the others bf16: prefill chunks of more than 64 rows through a target's MLX 4- and 5-bit weights in groups of 64 and its Q8_0 weights (a GGUF's attention and GDN projections), a resident MoE model's MLX 4- and 5-bit experts too in chunks of six or more routes an expert (192 rows on Qwen3.6-35B-A3B), rounded per row and 64 inputs, about a quarter less time to the first token on Qwen3.8-27B MLX 4-bit; a Ternary-Bonsai (rotated PQ2_0) model's decode, its vocabulary heads included, in every projection plan of 16 rows or more whatever its lanes, 13-16% less time a cycle on a 20-core M5 Pro; and attention over the INT8 KV cache where a split reads 8 pages or more, 4-7% sooner first tokens at 32K-64K (see [KV cache precision](#kv-cache-precision)). `bf16` is a precision opt-out for evaluations and bf16 parity: every activation stays bf16, though a [persistent cache](#persistent-cache) keeps what an `auto` run prefilled, so a parity run starts in a fresh `--cache-dir`. What `auto` costs, as next-token KL against bf16: about 2.2e-3 for Qwen3.8-27B MLX 4-bit's prefill on the GPU alone, 2.8e-4 for Bonsai's decode, and with INT8 queries 1.37x the KL the INT8 KV cache alone gives Qwen3.8-27B. The Neural Engine split, which multiplies its part in int8 whatever this option, has its own switch, `--disable-ane`. See [kernel selection](internals.md#kernel-selection). |
++| `--loop-cd` | off | Enable experimental [loop-wise contrastive decoding](models.md#loop-wise-contrastive-decoding) for Inkling-2-Mini. Other models reject this flag. |
+ | `--verify-rows` | `auto` | The rows decode cycles verify: `auto` gives each cycle the step of the most expected accepted tokens per cost, by the costs the Mac measured at a start and what its cycles show a long history adds to them (on a target whose experts stream, the rows whose chance of a token is worth their time by its cycles' cost line, within a step of the expert store's 32 rows), which is faster but makes greedy and seeded outputs vary from run to run; `all` verifies every row of a draft's block a lane the output limit leaves, so those outputs repeat when a request runs alone with the same cached prefixes; on a target whose experts stream, its steps of five lanes or more pass the expert store's 32 rows and load their experts in two rounds. See [drafts](models.md#drafts) and [sampling](api.md#sampling). |
+ | `--allow-idle-sleep` | Off | Let the Mac sleep automatically while requests run; by default it stays awake until they finish (the display may still sleep). |
+ 
+diff --git a/runtime/engine/NativeArguments.cpp b/runtime/engine/NativeArguments.cpp
+index e9ef4ff95..25c993433 100644
+--- a/runtime/engine/NativeArguments.cpp
++++ b/runtime/engine/NativeArguments.cpp
+@@ -111,6 +111,13 @@ model::ModelDescriptor inspectModel(const std::filesystem::path &root) {
+   }
+ }
+ 
++bool parseChoice(std::string_view option, std::string_view value,
++                 std::string_view first, std::string_view second) {
++  if (value != first && value != second)
++    throw UsageError(std::string(option) + " requires " + std::string(first) + " or " + std::string(second));
++  return value == first;
++}
++
+ } // namespace
+ 
+ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+@@ -131,26 +138,18 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+     const std::string_view option(argv[next]);
+     const std::string_view value(next + 1 < argc ? argv[next + 1] : "");
+     if (option == "--kv-format") {
+-      if (value != "int8" && value != "bf16")
+-        throw UsageError("--kv-format requires int8 or bf16");
+-      result.kvFormat = value == "int8" ? kv::Format::Int8 : kv::Format::BFloat16;
++      result.kvFormat = parseChoice(option, value, "int8", "bf16") ? kv::Format::Int8 : kv::Format::BFloat16;
+     } else if (option == "--state-format") {
+-      if (value != "fp32" && value != "bf16")
+-        throw UsageError("--state-format requires fp32 or bf16");
+       result.stateFormat =
+-          value == "fp32" ? ops::GdnStateFormat::Float32 : ops::GdnStateFormat::BFloat16;
++          parseChoice(option, value, "fp32", "bf16") ? ops::GdnStateFormat::Float32 : ops::GdnStateFormat::BFloat16;
+     } else if (option == "--cached-states") {
+-      if (value != "int8" && value != "exact")
+-        throw UsageError("--cached-states requires int8 or exact");
+-      result.exactCachedStates = value == "exact";
++      result.exactCachedStates = !parseChoice(option, value, "int8", "exact");
+     } else if (option == "--decode-share") {
+       result.decodeShare = parseDecodeShare(value);
+     } else if (option == "--max-image-patches") {
+       result.maxImagePatches = parseMaxImagePatches(value);
+     } else if (option == "--persistent-cache") {
+-      if (value != "on" && value != "off")
+-        throw UsageError("--persistent-cache requires on or off");
+-      result.persistentCache = value == "on";
++      result.persistentCache = parseChoice(option, value, "on", "off");
+     } else if (option == "--max-cache-disk-writes") {
+       if (value != "0" && !parsePositive(value, result.maxCacheDiskWritesBytes))
+         throw UsageError("--max-cache-disk-writes requires a nonnegative integer byte count");
+@@ -161,9 +160,7 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+     } else if (option == "--idle-release") {
+       result.idleReleaseSeconds = parseIdleRelease(value);
+     } else if (option == "--idle-sleep") {
+-      if (value != "prevent" && value != "allow")
+-        throw UsageError("--idle-sleep requires prevent or allow");
+-      result.preventIdleSleep = value == "prevent";
++      result.preventIdleSleep = parseChoice(option, value, "prevent", "allow");
+     } else if (option == "--ple-memory") {
+       result.pleMemory = parseStreamedSetting(option, value);
+     } else if (option == "--expert-memory") {
+@@ -178,13 +175,9 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+         throw UsageError("--kv-spill requires always");
+       result.kvSpillAlways = true;
+     } else if (option == "--kv-window-trim") {
+-      if (value != "on" && value != "off")
+-        throw UsageError("--kv-window-trim requires on or off");
+-      result.kvWindowTrim = value == "on";
++      result.kvWindowTrim = parseChoice(option, value, "on", "off");
+     } else if (option == "--ane") {
+-      if (value != "on" && value != "off")
+-        throw UsageError("--ane requires on or off");
+-      result.neuralEngine = value == "on";
++      result.neuralEngine = parseChoice(option, value, "on", "off");
+     } else if (option == "--ane-calibration") {
+       if (value != "again")
+         throw UsageError("--ane-calibration requires again");
+@@ -193,6 +186,8 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
+       if (value != "auto" && value != "bf16")
+         throw UsageError("--activations requires auto or bf16");
+       result.int8Activations = value == "auto" ? ops::Int8Activations::On : ops::Int8Activations::Off;
++    } else if (option == "--loop-cd") {
++      result.loopCD = parseChoice(option, value, "on", "off");
+     } else if (option == "--verify-rows") {
+       if (value != "auto" && value != "all")
+         throw UsageError("--verify-rows requires auto or all");
+diff --git a/runtime/engine/NativeArguments.hpp b/runtime/engine/NativeArguments.hpp
+index 4fe1970b5..b106d9ec5 100644
+--- a/runtime/engine/NativeArguments.hpp
++++ b/runtime/engine/NativeArguments.hpp
+@@ -93,6 +93,7 @@ struct NativeArguments final {
+   // --verify-rows auto|all: the rows of the draft's block a decode
+   // cycle verifies (RuntimeResourcesConfig::verifyRows).
+   model::VerifyRows verifyRows = model::VerifyRows::Auto;
++  bool loopCD = false;
+   // --max-concurrent-requests REQUESTS: the lanes the runtime runs, 1 to
+   // ExecutionLimits::maximumBatchWidth (RuntimeResourcesConfig::lanes).
+   uint32_t lanes = model::ExecutionLimits::defaultLanes;
+diff --git a/runtime/engine/RuntimeResources.hpp b/runtime/engine/RuntimeResources.hpp
+index 641b216f9..2749b839e 100644
+--- a/runtime/engine/RuntimeResources.hpp
++++ b/runtime/engine/RuntimeResources.hpp
+@@ -166,6 +166,7 @@ struct RuntimeResourcesConfig {
+   // benchmark round verifies every row of a draft's block a lane (all) so
+   // that rounds repeat one another.
+   model::VerifyRows verifyRows = model::VerifyRows::Auto;
++  bool loopCD = false;
+   // --max-concurrent-requests: the lanes the runtime runs and plans for.
+   uint32_t lanes = model::ExecutionLimits::defaultLanes;
+   // --activations: whether the plans may round activations to int8
+@@ -384,7 +385,7 @@ class RuntimeResources final {
+                    AneFfnStart aneFfn, kv::Format kvFormat, std::string buildId, std::function<bool()> cancelled,
+                    std::unique_ptr<model::KvBlockCache> blockCache,
+                    std::unique_ptr<model::KvHistoryStream> historyStream, bool spillAlways,
+-                   model::VerifyRows verifyRows);
++                   model::VerifyRows verifyRows, bool loopCD);
+   // Takes back the restore points the last process left in a persistent
+   // tier (Cache::adopt) and opens its files for this one.
+   void adoptPersistentCache();
+@@ -428,6 +429,7 @@ class RuntimeResources final {
+   bool spillAlways_ = false;
+   // --verify-rows, which modelContext() passes on.
+   model::VerifyRows verifyRows_ = model::VerifyRows::Auto;
++  bool loopCD_ = false;
+   // Ends a probation once it has lasted, unless the process stops first.
+   std::thread probation_;
+   std::mutex probationMutex_;
+diff --git a/runtime/engine/RuntimeResources.mm b/runtime/engine/RuntimeResources.mm
+index a3f32cbd1..e31e6665f 100644
+--- a/runtime/engine/RuntimeResources.mm
++++ b/runtime/engine/RuntimeResources.mm
+@@ -615,7 +615,7 @@ void requireLoadedModel(const model::LoadedModel &loaded) {
+     AneFfnStart aneFfn, kv::Format kvFormat, std::string buildId, std::function<bool()> cancelled,
+     std::unique_ptr<model::KvBlockCache> blockCache,
+     std::unique_ptr<model::KvHistoryStream> historyStream, bool spillAlways,
+-    model::VerifyRows verifyRows)
++    model::VerifyRows verifyRows, bool loopCD)
+     : persistentCache_(std::move(persistentCache)),
+       backend_(std::move(backend)), readers_(std::move(readers)), model_(std::move(model)),
+       operators_(std::move(operators)),
+@@ -635,7 +635,7 @@ void requireLoadedModel(const model::LoadedModel &loaded) {
+                                                   if (aneFfn_) aneFfn_->restore();
+                                                 }}),
+       aneFfnOutcome_(aneFfn.outcome), kvFormat_(kvFormat), buildId_(std::move(buildId)),
+-      cancelled_(std::move(cancelled)), spillAlways_(spillAlways), verifyRows_(verifyRows) {
++      cancelled_(std::move(cancelled)), spillAlways_(spillAlways), verifyRows_(verifyRows), loopCD_(loopCD) {
+   if (aneFfn.outcome.kind == AneFfnOutcome::Kind::Pending) aneFfnPending_ = std::move(aneFfn);
+ }
+ 
+@@ -668,6 +668,8 @@ throw RuntimeResourcesError(
+         "host memory and volume probes, build id and a merge-aligned image "
+         "patch limit no larger than the protocol's are required");
+   }
++  if (config.loopCD && !model::loopCDProfile(config.model))
++    throw RuntimeResourcesError(RuntimeResourceStage::Configuration, "--loop-cd is unsupported for this model");
+   std::unique_ptr<metal::MetalBackend> backend;
+   try {
+     backend = std::make_unique<metal::MetalBackend>(config.metallibPath.string(),
+@@ -866,7 +868,7 @@ throw RuntimeResourcesError(RuntimeResourceStage::CapabilityValidation,
+     try {
+       const auto arenas = [&](model::StreamedParts parts) {
+         const model::ModelMemoryPlan streamed = model::plannedRuntimeMemory(
+-            config.model, target, operators, config.kvFormat, config.stateFormat, parts, lanes);
++            config.model, target, operators, config.kvFormat, config.stateFormat, parts, lanes, config.loopCD);
+         return streamed.sharedPrefillPlannedAllocatedBytes + streamed.sharedDecodePlannedAllocatedBytes;
+       };
+       for (const bool table : {false, true}) {
+@@ -944,10 +946,10 @@ throw RuntimeResourcesError(RuntimeResourceStage::ModelLoading,
+   model::ModelMemoryPlan modelMemoryPlan, spillModelMemoryPlan;
+   const auto planRuntime = [&] {
+     modelMemoryPlan = model::plannedRuntimeMemory(loaded, operators, config.kvFormat, config.stateFormat,
+-                                                  model::StreamedParts::loaded(loaded), lanes);
++                                                  model::StreamedParts::loaded(loaded), lanes, config.loopCD);
+     if (kvMaySpill)
+       spillModelMemoryPlan = model::plannedRuntimeMemory(loaded, operators, config.kvFormat, config.stateFormat,
+-                                                         model::StreamedParts::loaded(loaded, true), lanes);
++                                                         model::StreamedParts::loaded(loaded, true), lanes, config.loopCD);
+   };
+   // Loads the model as loadOptions says, `again` where a store the plan sized
+   // is laid out again (below), and plans its runtime memory as it loaded.
+@@ -1352,7 +1354,7 @@ throw RuntimeResourcesError(RuntimeResourceStage::ModelLoading,
+         std::move(memoryGovernor), startClaim, std::move(startScope), std::move(kvPages), std::move(stateStorage),
+         std::move(kvTier), std::move(disk.space), std::move(kvPool), std::move(cache),
+         std::move(aneFfn), config.kvFormat, config.buildId, config.cancelled, std::move(blockCache),
+-        std::move(historyStream), config.kvSpillAlways, config.verifyRows));
++        std::move(historyStream), config.kvSpillAlways, config.verifyRows, config.loopCD));
+     result->adoptPersistentCache();
+     return result;
+   } catch (const RuntimeResourcesError &) {
+@@ -1479,12 +1481,12 @@ throw RuntimeResourcesError(RuntimeResourceStage::StorageAllocation,
+ model::RuntimeContext RuntimeResources::modelContext() {
+   // A start's measured step costs stay beside the split's calibrations.
+   const std::string key =
+-      model::stepCostsKey(model_, *kvPages_, *stateStorage_, operators_, *backend_, cacheIdentity_.buildId);
++      model::stepCostsKey(model_, *kvPages_, *stateStorage_, operators_, *backend_, cacheIdentity_.buildId) + (loopCD_ ? ":loop-cd:" : "");
+   return {*backend_, model_, *kvPages_, *stateStorage_, operators_, aneFfn_.get(), blockCache_.get(),
+           historyStream_.get(), verifyRows_, [key](uint32_t lanes) { return ane::recall(key + std::to_string(lanes)); },
+           [key](uint32_t lanes, std::string_view line) { ane::remember(key + std::to_string(lanes), line); },
+           [key](uint32_t lanes) { ane::forget(key + std::to_string(lanes)); },
+-          memoryPlan_.breakdown().maximumBatchWidth};
++          memoryPlan_.breakdown().maximumBatchWidth, loopCD_};
+ }
+ 
+ EngineSpillConfig RuntimeResources::spillConfig() const noexcept {
+diff --git a/runtime/main.mm b/runtime/main.mm
+index 665ccd17d..15d47079a 100644
+--- a/runtime/main.mm
++++ b/runtime/main.mm
+@@ -154,7 +154,7 @@ void printUsage(std::string_view executable) {
+       " [--idle-release SECONDS|off] [--idle-sleep prevent|allow] [--ane on|off]"
+       " [--activations auto|bf16] [--relaunch-context TOKENS] [--ple-memory BYTES|auto|off]"
+       " [--expert-memory BYTES|auto|off] [--sparse-kv-memory BYTES|auto]"
+-      " [--kv-spill always] [--kv-window-trim on|off] [--verify-rows auto|all]"
++      " [--kv-spill always] [--kv-window-trim on|off] [--verify-rows auto|all] [--loop-cd on|off]"
+       " [--max-concurrent-requests REQUESTS]");
+   writeStderrLine("       " + command + " model-check mlx-affine none|safetensors CONFIG [DRAFT_CONFIG]");
+   writeStderrLine("       " + command + " model-check gguf none|gguf CONFIG GGUF_HEADERS [DRAFT_CONFIG]");
+@@ -241,6 +241,7 @@ int reportFailure(std::string_view executable) {
+   config.resources.kvSpillAlways = arguments.kvSpillAlways;
+   config.resources.kvWindowTrim = arguments.kvWindowTrim;
+   config.resources.verifyRows = arguments.verifyRows;
++  config.resources.loopCD = arguments.loopCD;
+   config.resources.lanes = arguments.lanes;
+   config.resources.int8Activations = arguments.int8Activations;
+   config.nativeLoop.engine.maxContext = arguments.maxContext;
+diff --git a/runtime/metal/abi/Sampling.h b/runtime/metal/abi/Sampling.h
+index 861be046a..ef6219a99 100644
+--- a/runtime/metal/abi/Sampling.h
++++ b/runtime/metal/abi/Sampling.h
+@@ -69,6 +69,14 @@ struct TargetSamplingParams {
+ static_assert(sizeof(TargetSamplingParams) == 44 + 16 * SPLASH_MAXIMUM_BATCH_WIDTH,
+               "Target sampling parameters are the same size on both sides");
+ 
++struct LoopCDParams {
++  TargetSamplingParams selection;
++  uint32_t lanes;
++  float weight;
++  float log_plausibility;
++};
++static_assert(sizeof(LoopCDParams) == sizeof(TargetSamplingParams) + 12);
++
+ // The selection of each lane's first token after its prompt from its one row
+ // of the logits, row[l]: decode_sample_first_rows writes the lane rows
+ // (TargetSamplingParams) and that row's tree row, a tree's root, that the
+diff --git a/runtime/metal/kernels/decode/sampling.metal b/runtime/metal/kernels/decode/sampling.metal
+index a77b8f6d7..aac0160c2 100644
+--- a/runtime/metal/kernels/decode/sampling.metal
++++ b/runtime/metal/kernels/decode/sampling.metal
+@@ -83,6 +83,65 @@ inline TargetRow selected_row(device const float *logits,
+           0.0f};
+ }
+ 
++// Whether no token can be selected for a logit: NaN has no order and -inf
++// no probability. A bit test, which Metal's fast math keeps.
++inline bool unselectable_logit(float value) {
++  const uint bits = as_type<uint>(value);
++  return (bits & 0x7fffffffu) > 0x7f800000u || bits == 0xff800000u;
++}
++
++// One group per generation row. The normalizers of both log-softmaxes
++// are row constants, so subtracting the two finished logits gives the same
++// next-token distribution (before optional sampling penalties).
++kernel void decode_loop_cd(
++    device float *expert [[buffer(0)]],
++    device const float *amateur [[buffer(1)]],
++    device const uint *token_mask [[buffer(2)]],
++    device const SplashLaneRows *lane_rows [[buffer(3)]],
++    constant LoopCDParams &params [[buffer(4)]],
++    uint2 group [[threadgroup_position_in_grid]],
++    uint tid [[thread_index_in_threadgroup]],
++    uint simd_lane [[thread_index_in_simdgroup]],
++    uint simd_group [[simdgroup_index_in_threadgroup]]) {
++  const uint lane = group.y, index = group.x;
++  if (!(params.lanes & (1u << lane)) || index >= lane_rows[lane].rows)
++    return;
++  const TargetRow row = selected_row(expert, token_mask, params.selection, lane_rows, lane, index);
++  const ulong offset = ulong(selected_logits_row(lane_rows, lane, index)) * row.vocabulary;
++  float best = -INFINITY, admitted = -INFINITY;
++  for (uint token = tid; token < row.vocabulary; token += SPLASH_TARGET_VOCABULARY_THREADS) {
++    const float value = row.logits[token];
++    if (unselectable_logit(value)) continue;
++    best = max(best, value);
++    if (row.admits(token))
++      admitted = max(admitted, value);
++  }
++  constexpr uint groups = SPLASH_TARGET_VOCABULARY_THREADS / 32;
++  threadgroup float bests[groups], admitted_bests[groups];
++  best = simd_max(best);
++  admitted = simd_max(admitted);
++  if (simd_lane == 0) {
++    bests[simd_group] = best;
++    admitted_bests[simd_group] = admitted;
++  }
++  threadgroup_barrier(mem_flags::mem_threadgroup);
++  best = -INFINITY;
++  admitted = -INFINITY;
++  for (uint g = 0; g < groups; ++g) {
++    best = max(best, bests[g]);
++    admitted = max(admitted, admitted_bests[g]);
++  }
++  const float cutoff = best + params.log_plausibility;
++  // Grammar or stop-token exclusion can remove every plausible token.
++  if (unselectable_logit(admitted) || admitted < cutoff)
++    return;
++  for (uint token = tid; token < row.vocabulary; token += SPLASH_TARGET_VOCABULARY_THREADS) {
++    const float value = row.logits[token];
++    if (!unselectable_logit(value))
++      expert[offset + token] = value < cutoff ? -INFINITY : value - params.weight * amateur[offset + token];
++  }
++}
++
+ // Each lane's lane rows and tree row for the selection of its first token
+ // after its prompt (SampleFirstRowsParams), one group a lane: its one row of
+ // the logits, a tree's root, which the selection's kernels read as a decode
+@@ -981,13 +1040,6 @@ kernel void decode_sample_vocabulary_draw(
+     tokens[s] = token;
+ }
+ 
+-// Whether no token can be selected for a logit: NaN has no order and -inf
+-// no probability. A bit test, which Metal's fast math keeps.
+-inline bool unselectable_logit(float value) {
+-  const uint bits = as_type<uint>(value);
+-  return (bits & 0x7fffffffu) > 0x7f800000u || bits == 0xff800000u;
+-}
+-
+ // The sampling penalties of one logit: repetition divides a positive
+ // logit and multiplies a negative one when the prompt or the output holds
+ // the token, and presence and frequency lower it by the output's count of
+diff --git a/runtime/model/Inkling2LoopSteps.cpp b/runtime/model/Inkling2LoopSteps.cpp
+index 7ae03c73a..85c60783a 100644
+--- a/runtime/model/Inkling2LoopSteps.cpp
++++ b/runtime/model/Inkling2LoopSteps.cpp
+@@ -84,6 +84,10 @@ std::vector<Tensor> tensors(const QwenTargetGeometry &g, const Inkling2LoopShape
+   // the last (ops::ShortConvolution::addCommit), and its relative attention's
+   // counters (ops::RelativeAttention::addDecode).
+   if (decode) {
++    if (g.loopCDAmateurPass) {
++      result.push_back({&Inkling2LoopScratch::amateurHidden, bytesFor<uint16_t>(hidden), 0, false});
++      result.push_back({&Inkling2LoopScratch::amateurLogits, bytesFor<float>(g.vocabularySize), 0, false});
++    }
+     result.push_back({&Inkling2LoopScratch::keyValues, bytesFor<uint16_t>(2 * kv), 0, false});
+     result.push_back({&Inkling2LoopScratch::tape, bytesFor<uint16_t>(schedule.stateColumns()), 0, false});
+     result.push_back({&Inkling2LoopScratch::attentionCounters, 0, ops::RelativeAttention::kCountersBytes, false});
+diff --git a/runtime/model/Inkling2LoopSteps.hpp b/runtime/model/Inkling2LoopSteps.hpp
+index 94e472b58..c5793553c 100644
+--- a/runtime/model/Inkling2LoopSteps.hpp
++++ b/runtime/model/Inkling2LoopSteps.hpp
+@@ -64,6 +64,8 @@ struct Inkling2LoopScratch final {
+   metal::MetalBuffer zeros;
+   metal::MetalBuffer tape;
+   metal::MetalBuffer attentionCounters;
++  metal::MetalBuffer amateurHidden{};
++  metal::MetalBuffer amateurLogits{};
+   // The rows each plane of `stack` and `previous` holds.
+   uint32_t planeRows = 0;
+ };
+diff --git a/runtime/model/Inkling2LoopTarget.cpp b/runtime/model/Inkling2LoopTarget.cpp
+index 2fde1c935..7bf5a524e 100644
+--- a/runtime/model/Inkling2LoopTarget.cpp
++++ b/runtime/model/Inkling2LoopTarget.cpp
+@@ -50,6 +50,8 @@ Inkling2LoopTarget::Inkling2LoopTarget(const Inkling2LoopWeights &weights, const
+   // weights hold a layer per weight layer; the relative attention stores
+   // the KV layout's pages.
+   requireLayers(schedule_.applications(), schedule_.applications());
++  if (geometry_.loopCDAmateurPass >= schedule_.shape.loopPasses)
++    throw std::invalid_argument("LoopCD amateur must exit before the full loop");
+   if (weights_.layers.size() != schedule_.shape.weightLayers || !ops::RelativeAttention::stores(geometry_.kvLayout))
+     throw std::invalid_argument("Inkling-2-Mini weights do not match its loop and attention");
+   // Its draft's captures and rows are those its producer trained it on: the
+@@ -429,11 +431,39 @@ void Inkling2LoopTarget::addPrefillExperts(PrefillStep &step, uint32_t applicati
+         .tree = d->tree,
+         .tape = step.scratch.tape};
+     ops::MoE::addRouted(step.graph, step.ffn, layer.ffn, *step.moe, &combined);
+-    return;
++  } else {
++    ops::MoE::addRouted(step.graph, step.ffn, layer.ffn, *step.moe);
++    addConvolution(step, application, Inkling2LoopConvolution::Ffn, convolution, shape,
++                   ops::ShortConvOutput::RoundedSum);
++  }
++  const uint32_t pass = geometry_.loopCDAmateurPass;
++  if (pass && application + 1 == schedule_.shape.loopFirstLayer + pass * schedule_.loopLayers())
++    addAmateurReadout(step, application);
++}
++
++// Use the head's residual mix and norm at the early exit, reading only
++// the stack planes produced so far. The amateur skips Inkling's coda.
++void Inkling2LoopTarget::addAmateurReadout(PrefillStep &step, uint32_t application) const {
++  const uint32_t width = geometry_.hiddenSize;
++  const uint32_t states = schedule_.ffnStates(application);
++  const auto current = rows(step, schedule_.output(application));
++  const auto mix = [&](metal::MetalBuffer stack, metal::MetalBuffer input, const metal::MetalBuffer &output,
++                       uint32_t count) {
++    ops::BlockResidualMix::addMixNorm(
++        step.graph, {.stack = stack, .planeRows = step.scratch.planeRows, .current = input},
++        weights_.outputQuery, std::span(&weights_.finalNorm, 1), std::span(&output, 1),
++        {.hidden = width, .stack = states, .queries = 1}, count);
++  };
++  if (step.decode) {
++    mix(step.scratch.stack, current, step.scratch.amateurHidden, step.rows);
++  } else {
++    for (const auto &sequence : step.sequences) {
++      if (!sequence.amateurPromptRow) continue;
++      const uint32_t row = sequence.rowBegin + sequence.rows - 1;
++      mix(rowsOf<uint16_t>(step.scratch.stack, row, (states - 1) * step.scratch.planeRows + 1, width),
++          rowsOf<uint16_t>(current, row, 1, width), sequence.amateurPromptRow, 1);
++    }
+   }
+-  ops::MoE::addRouted(step.graph, step.ffn, layer.ffn, *step.moe);
+-  addConvolution(step, application, Inkling2LoopConvolution::Ffn, convolution, shape,
+-                 ops::ShortConvOutput::RoundedSum);
+ }
+ 
+ // A decode step's every row, and a prompt chunk's rows of its sequences'
+@@ -448,8 +478,11 @@ metal::MetalBuffer Inkling2LoopTarget::addPrefillEnd(PrefillStep &step) const {
+       weights_.outputQuery, std::span(&weights_.finalNorm, 1), std::span(&output, 1),
+       {.hidden = geometry_.hiddenSize, .stack = schedule_.headStates(), .queries = 1}, step.rows);
+   addDraftCapture(step, schedule_.applications(), output);
+-  if (const QwenTargetDecodeBuffers *d = step.decode)
++  if (const QwenTargetDecodeBuffers *d = step.decode) {
++    if (geometry_.loopCDAmateurPass)
++      addHead(step.graph, linear(step), s.amateurHidden, s.amateurLogits, step.rows, step.buffers.linearScratch, {});
+     addHead(step.graph, linear(step), d->finalHidden, d->logits, step.rows, step.buffers.linearScratch, {});
++  }
+   return output;
+ }
+ 
+@@ -458,6 +491,20 @@ void Inkling2LoopTarget::addHeadBatch(metal::CommandGraph &graph, metal::MetalBu
+   addHead(graph, operators_.linear(), std::move(hidden), std::move(logits), rows, scratch, {});
+ }
+ 
++metal::MetalBuffer Inkling2LoopTarget::loopCDPromptRow(uint32_t lane) const {
++  return rowsOf<uint16_t>(steps_.verifyScratch().amateurHidden, lane, 1, geometry_.hiddenSize);
++}
++
++metal::MetalBuffer Inkling2LoopTarget::loopCDLogits() const {
++  return steps_.verifyScratch().amateurLogits;
++}
++
++void Inkling2LoopTarget::addLoopCDPromptHead(metal::CommandGraph &graph, uint32_t rows,
++                                            ops::LinearScratch scratch) const {
++  const auto buffers = steps_.verifyScratch();
++  addHead(graph, operators_.linear(), buffers.amateurHidden, buffers.amateurLogits, rows, scratch, {});
++}
++
+ void Inkling2LoopTarget::addDraftEmbedding(metal::CommandGraph &graph, metal::MetalBuffer tokens,
+                                            metal::MetalBuffer hidden, uint32_t rows) const {
+   addEmbedding(graph, std::move(tokens), hidden, rows);
+diff --git a/runtime/model/Inkling2LoopTarget.hpp b/runtime/model/Inkling2LoopTarget.hpp
+index 5d3f8704a..343f7134a 100644
+--- a/runtime/model/Inkling2LoopTarget.hpp
++++ b/runtime/model/Inkling2LoopTarget.hpp
+@@ -47,6 +47,9 @@ class Inkling2LoopTarget final : public QwenTarget {
+   // reads as they are; its logits take the family's finish.
+   void addHeadBatch(metal::CommandGraph &graph, metal::MetalBuffer hidden, metal::MetalBuffer finalHidden,
+                     metal::MetalBuffer logits, uint32_t rows, ops::LinearScratch scratch) const override;
++  [[nodiscard]] metal::MetalBuffer loopCDPromptRow(uint32_t lane) const override;
++  [[nodiscard]] metal::MetalBuffer loopCDLogits() const override;
++  void addLoopCDPromptHead(metal::CommandGraph &graph, uint32_t rows, ops::LinearScratch scratch) const override;
+   // The token table's rows through its norm, as the first application reads
+   // them (addPrefillBegin), in place.
+   void addDraftEmbedding(metal::CommandGraph &graph, metal::MetalBuffer tokens, metal::MetalBuffer hidden,
+@@ -97,6 +100,7 @@ class Inkling2LoopTarget final : public QwenTarget {
+   // Its routed work and the FFN's convolution onto the residual into its
+   // output rows, a decode step's run by the MoE combine.
+   void addPrefillExperts(PrefillStep &step, uint32_t application) const;
++  void addAmateurReadout(PrefillStep &step, uint32_t application) const;
+   // The final mix and output norm into buffers.hidden[1], a decode step's
+   // into its final hidden rows, which the draft captures at id
+   // applications() and its head then reads.
+diff --git a/runtime/model/ModelDescriptor.hpp b/runtime/model/ModelDescriptor.hpp
+index 701f3b015..49e8e5101 100644
+--- a/runtime/model/ModelDescriptor.hpp
++++ b/runtime/model/ModelDescriptor.hpp
+@@ -79,6 +79,23 @@ struct ModelDescriptor final {
+   [[nodiscard]] bool valid() const noexcept;
+ };
+ 
++struct LoopCDProfile final {
++  std::string_view family;
++  uint32_t amateurPass; // one-based
++  float weight;
++  float logPlausibility; // log(alpha), in expert-logit space
++};
++
++inline constexpr LoopCDProfile kLoopCDModels[] = {
++    {Inkling2LoopLayout{}.family, 1, 0.2F, -2.302585093F}, // alpha = 0.1
++};
++
++[[nodiscard]] inline const LoopCDProfile *loopCDProfile(const ModelDescriptor &model) noexcept {
++  for (const auto &profile : kLoopCDModels)
++    if (profile.family == model.family()) return &profile;
++  return nullptr;
++}
++
+ // Derives the capabilities and cache layouts the engine consumes from the
+ // concrete target and draft layouts.
+ [[nodiscard]] ModelDescriptor makeModelDescriptor(std::string name,
+diff --git a/runtime/model/ModelFactory.hpp b/runtime/model/ModelFactory.hpp
+index 302ea29f8..a42b67d15 100644
+--- a/runtime/model/ModelFactory.hpp
++++ b/runtime/model/ModelFactory.hpp
+@@ -145,6 +145,7 @@ struct RuntimeContext final {
+   // The lanes its arenas hold, the most requests it runs at once, as its
+   // start chose them (QwenTargetGeometry::lanes).
+   uint32_t lanes = ExecutionLimits::defaultLanes;
++  bool loopCD = false;
+ };
+ 
+ // What the step costs a start's decode warmups measure follow
+@@ -229,7 +230,7 @@ struct StreamedParts final {
+ plannedRuntimeMemory(const LoadedModel &model,
+                      const ops::ExecutionPlans &operators,
+                      kv::Format kvFormat, ops::GdnStateFormat stateFormat, StreamedParts parts,
+-                     uint32_t lanes = ExecutionLimits::defaultLanes);
++                     uint32_t lanes = ExecutionLimits::defaultLanes, bool loopCD = false);
+ // Those of a model of `descriptor` whose target's files give `target`
+ // (plannedTargetGeometry) with `parts` streaming, before it loads: they plan
+ // the stores of every part that may stream (engine::planStreamedMemory).
+@@ -237,7 +238,7 @@ plannedRuntimeMemory(const LoadedModel &model,
+                                                    const QwenTargetGeometry &target,
+                                                    const ops::ExecutionPlans &operators, kv::Format kvFormat,
+                                                    ops::GdnStateFormat stateFormat, StreamedParts parts,
+-                                                   uint32_t lanes = ExecutionLimits::defaultLanes);
++                                                   uint32_t lanes = ExecutionLimits::defaultLanes, bool loopCD = false);
+ [[nodiscard]] std::unique_ptr<RuntimeModel>
+ createRuntime(RuntimeContext context);
+ 
+diff --git a/runtime/model/QwenTarget.hpp b/runtime/model/QwenTarget.hpp
+index ac8029a13..54f08dbba 100644
+--- a/runtime/model/QwenTarget.hpp
++++ b/runtime/model/QwenTarget.hpp
+@@ -128,6 +128,7 @@ struct QwenTargetGeometry final : QwenTargetDimensions {
+   // Whether the blocks' experts take the int8 prefill passes: their routing
+   // and formats (ops::moeInt8Experts), and resident (RuntimeGeometry::from).
+   bool moeInt8Experts = false;
++  uint32_t loopCDAmateurPass = 0;
+   // The blocks' shape as their plans take it.
+   [[nodiscard]] ops::MoeShape moeShape() const noexcept {
+     ops::MoeShape shape = moeBlockShape();
+@@ -290,6 +291,7 @@ struct QwenTargetPrefillSequence final {
+   metal::MetalBuffer auxiliaryIn;
+   metal::MetalBuffer auxiliaryOut;
+   std::span<const QwenTargetImageRows> imageRows;
++  metal::MetalBuffer amateurPromptRow{};
+ };
+ 
+ struct QwenTargetPrefillBuffers final {
+@@ -525,6 +527,10 @@ class QwenTarget {
+   // them, and starts reading ahead the rows of the prompt rows after them:
+   // the command is submitted once it returns, while no other command
+   // reading the target's prefill scratch is in flight.
++  [[nodiscard]] virtual metal::MetalBuffer loopCDPromptRow(uint32_t) const { return {}; }
++  [[nodiscard]] virtual metal::MetalBuffer loopCDLogits() const { return {}; }
++  virtual void addLoopCDPromptHead(metal::CommandGraph &, uint32_t, ops::LinearScratch) const {}
++
+   [[nodiscard]] virtual std::vector<metal::MetalBuffer> addPrefill(metal::CommandGraph &graph,
+                                                                    std::span<const QwenTargetPrefillChunk> chunks,
+                                                                    const kv::PageStorage &kv, SpilledKvReads &spilled,
+diff --git a/runtime/model/Runtime.cpp b/runtime/model/Runtime.cpp
+index 038f110ed..31563e309 100644
+--- a/runtime/model/Runtime.cpp
++++ b/runtime/model/Runtime.cpp
+@@ -385,6 +385,7 @@ struct Runtime::Impl {
+     // included. Composite cache state never stores it; every cache hit
+     // replays one input token and regenerates this value.
+     std::vector<uint16_t> finalTargetHidden;
++    std::vector<uint16_t> amateurPromptHidden;
+     std::array<float, kSamplingUniformCount> cycleUniforms{};
+     // A decode cycle's noise, with which a sampled lane's draft draws the
+     // children of its tree's rows (ops::DraftTreeLane).
+@@ -513,6 +514,7 @@ struct Runtime::Impl {
+   MetalBackend &backend;
+   const LoadedModel &model;
+   const RuntimeGeometry geometry;
++  const LoopCDProfile *const loopCD;
+   const ops::ExecutionPlans &operators;
+   kv::PageStorage &kvPages;
+   QwenStateStorage &states;
+@@ -744,7 +746,8 @@ struct Runtime::Impl {
+       : backend(value.backend),
+         model(value.model),
+         geometry(RuntimeGeometry::from(value.model, value.kvPages.layout().format, value.stateStorage.layout().target,
+-                                       StreamedParts::loaded(value.model, value.blockCache != nullptr), value.lanes)),
++                                       StreamedParts::loaded(value.model, value.blockCache != nullptr), value.lanes, value.loopCD)),
++        loopCD(value.loopCD ? loopCDProfile(value.model.descriptor) : nullptr),
+         operators(value.operators),
+         kvPages(value.kvPages),
+         states(value.stateStorage),
+@@ -855,10 +858,11 @@ struct Runtime::Impl {
+     for (uint32_t first = 0; first < policies.size(); first += lanes) {
+       const auto policy = std::span(policies).subspan(first, lanes);
+       const ops::PenaltyTable penalties{penaltyTable, std::span(stateLanes).first(lanes)};
++      const auto contrast = loopCDSampling((uint32_t{1} << lanes) - 1);
+       sampling.addInitial(graph, policy, samplingBuffers(lanes), laneRowsOf(lanes), geometry.target.stopTokens,
+-                          penalties);
++                          penalties, contrast);
+       sampling.addVerify(graph, policy, samplingBuffers(lanes), stepOf(lanes, lanes * kDraftRows),
+-                         geometry.target.stopTokens, penalties);
++                         geometry.target.stopTokens, penalties, contrast);
+     }
+     backend.preparePipelines(graph.dispatches());
+   }
+@@ -1391,6 +1395,10 @@ struct Runtime::Impl {
+         contents<uint16_t>(decodeArena->rows(TargetTensor::Hidden0, {lane, 1}), "target final hidden source");
+     entry.finalTargetHidden.assign(source,
+                                    source + geometry.target.hiddenSize);
++    if (loopCD) {
++      source = contents<uint16_t>(targetModel->loopCDPromptRow(lane), "LoopCD prompt hidden source");
++      entry.amateurPromptHidden.assign(source, source + geometry.target.hiddenSize);
++    }
+   }
+ 
+   static DispatchDraftCapturePlan
+@@ -1704,19 +1712,22 @@ struct Runtime::Impl {
+       return;
+     std::array<ops::SamplingPolicy, kLaneCount> policies{};
+     std::array<uint32_t, kLaneCount> stateLanes{};
++    uint32_t selecting = 0;
+     for (const InitialSelection &lane : lanes) {
+       if (!lane.select)
+         continue;
++      selecting |= uint32_t{1} << lane.lane;
+       policies[lane.lane] = samplingPolicy(*lane.entry);
+       stateLanes[lane.lane] = lane.entry->stateLane;
+     }
+ #ifdef SPLASH_RUNTIME_INSTRUMENTATION
+     encodeTargetLogitsCapture(graph, width, false);
+ #endif
++    if (loopCD) targetModel->addLoopCDPromptHead(graph, width, decodeArena->linearScratch());
+     sampling.addInitial(graph, std::span(policies).first(width),
+                         samplingBuffers(width), laneRowsOf(width),
+                         geometry.target.stopTokens,
+-                        {penaltyTable, std::span(stateLanes).first(width)});
++                        {penaltyTable, std::span(stateLanes).first(width)}, loopCDSampling(selecting));
+   }
+ 
+   // The first token encodeInitialSelections() selected for a batch lane: a
+@@ -1744,6 +1755,12 @@ struct Runtime::Impl {
+       std::ranges::copy(entry.finalTargetHidden,
+                         contents<uint16_t>(decodeArena->rows(TargetTensor::Hidden0, {lane, 1}),
+                                            "final prompt hidden"));
++      if (loopCD) {
++        if (entry.amateurPromptHidden.size() != geometry.target.hiddenSize)
++          throw std::logic_error("LoopCD initial selection state is invalid");
++        std::ranges::copy(entry.amateurPromptHidden,
++                          contents<uint16_t>(targetModel->loopCDPromptRow(lane), "LoopCD prompt hidden"));
++      }
+       if (samplingEnabled(entry))
+         uploadInitialUniform(entry, lane);
+       uploadConstraintMasks(lane, entry.maskWords);
+@@ -1773,6 +1790,7 @@ struct Runtime::Impl {
+         keepGrammarChain(entry, 0, token);
+         entry.maskWords.clear();
+         entry.finalTargetHidden.clear();
++        entry.amateurPromptHidden.clear();
+         entry.decodeStage = DecodeStage::Regular;
+         emitTerminalAnchor(entry, result);
+       }
+@@ -2349,6 +2367,9 @@ struct Runtime::Impl {
+         destination.auxiliaryIn = in.auxiliary;
+         destination.auxiliaryOut = out.auxiliary;
+         destination.imageRows = imageRows;
++        if (loopCD && ends && parts[sequence.lane].back() == std::pair{c, s} &&
++            !sequence.entry->replayingGeneration && part.logicalPosition + part.tokenCount == sequence.entry->promptTokens)
++          destination.amateurPromptRow = targetModel->loopCDPromptRow(sequence.lane);
+         // A state at the part's end takes the codes of the state the part
+         // writes, and the convolution rows and auxiliary state of the cell
+         // it writes them to (above, or sealStates).
+@@ -2824,6 +2845,11 @@ struct Runtime::Impl {
+         targetModel->addPrefill(graph, std::span(&chunk, 1), kvPages, reads, {0, geometry.target.layers}, nullptr));
+   }
+ 
++  ops::LoopCDSampling loopCDSampling(uint32_t lanes) const {
++    if (!loopCD) return {};
++    return {targetModel->loopCDLogits(), lanes, loopCD->weight, loopCD->logPlausibility};
++  }
++
+   void encodeTargetVerifyBatchPolicy(CommandGraph &graph,
+                                      std::span<Request *const> entries, const ops::StepRows &step) {
+     if (entries.empty() || entries.size() > kLaneCount)
+@@ -2841,7 +2867,8 @@ struct Runtime::Impl {
+     encodeTargetLogitsCapture(graph, lanes, true);
+ #endif
+     sampling.addVerify(graph, std::span(policies).first(lanes), samplingBuffers(lanes), step,
+-                       geometry.target.stopTokens, {penaltyTable, std::span(stateLanes).first(lanes)});
++                       geometry.target.stopTokens, {penaltyTable, std::span(stateLanes).first(lanes)},
++                       loopCDSampling((uint32_t{1} << lanes) - 1));
+   }
+ 
+   void encodeDraftStateCommitBatch(CommandGraph &graph,
+@@ -3644,6 +3671,7 @@ void Runtime::finishRestore(uint64_t requestId, uint32_t restoredPrefixLength,
+   entry.promptComplete = false;
+   if (!entry.replayingGeneration) {
+     entry.finalTargetHidden.clear();
++    entry.amateurPromptHidden.clear();
+     entry.pendingToken.reset();
+   }
+   entry.draftContextPlan.reset();
+@@ -4811,18 +4839,18 @@ ModelMemoryPlan memoryPlanOf(const ModelDescriptor &descriptor, ops::GdnStateFor
+ ModelMemoryPlan plannedRuntimeMemory(const LoadedModel &model,
+                                      const ops::ExecutionPlans &operators,
+                                      kv::Format kvFormat,
+-                                     ops::GdnStateFormat stateFormat, StreamedParts parts, uint32_t lanes) {
++                                     ops::GdnStateFormat stateFormat, StreamedParts parts, uint32_t lanes, bool loopCD) {
+   requireCompatibleModel(model);
+-  return memoryPlanOf(model.descriptor, stateFormat, RuntimeGeometry::from(model, kvFormat, stateFormat, parts, lanes),
++  return memoryPlanOf(model.descriptor, stateFormat, RuntimeGeometry::from(model, kvFormat, stateFormat, parts, lanes, loopCD),
+                       operators);
+ }
+ 
+ ModelMemoryPlan plannedRuntimeMemory(const ModelDescriptor &descriptor, const QwenTargetGeometry &target,
+                                      const ops::ExecutionPlans &operators, kv::Format kvFormat,
+-                                     ops::GdnStateFormat stateFormat, StreamedParts parts, uint32_t lanes) {
++                                     ops::GdnStateFormat stateFormat, StreamedParts parts, uint32_t lanes, bool loopCD) {
+   return memoryPlanOf(
+       descriptor, stateFormat,
+-      RuntimeGeometry::from(descriptor, descriptor.draft, target, kvFormat, stateFormat, parts, lanes), operators);
++      RuntimeGeometry::from(descriptor, descriptor.draft, target, kvFormat, stateFormat, parts, lanes, loopCD), operators);
+ }
+ 
+ std::unique_ptr<RuntimeModel> createRuntime(RuntimeContext context) {
+diff --git a/runtime/model/RuntimeArenas.hpp b/runtime/model/RuntimeArenas.hpp
+index 94f97a23c..bb2e3c925 100644
+--- a/runtime/model/RuntimeArenas.hpp
++++ b/runtime/model/RuntimeArenas.hpp
+@@ -87,19 +87,19 @@ struct RuntimeGeometry final {
+   }
+   [[nodiscard]] static RuntimeGeometry from(const LoadedModel &model, kv::Format kvFormat,
+                                             ops::GdnStateFormat stateFormat, StreamedParts parts,
+-                                            uint32_t lanes = ExecutionLimits::defaultLanes) {
++                                            uint32_t lanes = ExecutionLimits::defaultLanes, bool loopCD = false) {
+     const DFlashDraftLayout &draft = model.draft.layout;
+     return from(model.descriptor, draft,
+                 std::visit([&](const auto &weights) { return qwenTargetGeometry(weights, draft.targetLayerIds()); },
+                            model.target),
+-                kvFormat, stateFormat, parts, lanes);
++                kvFormat, stateFormat, parts, lanes, loopCD);
+   }
+   // The same with a cached state's form as `states`, a runtime's state
+   // storage's, holds it (GdnStateLayout::cachedCodes).
+   [[nodiscard]] static RuntimeGeometry from(const LoadedModel &model, kv::Format kvFormat,
+                                             const GdnStateLayout &states, StreamedParts parts,
+-                                            uint32_t lanes = ExecutionLimits::defaultLanes) {
+-    RuntimeGeometry result = from(model, kvFormat, states.format, parts, lanes);
++                                            uint32_t lanes = ExecutionLimits::defaultLanes, bool loopCD = false) {
++    RuntimeGeometry result = from(model, kvFormat, states.format, parts, lanes, loopCD);
+     result.target.stateLayout.cachedCodes = states.cachedCodes;
+     return result;
+   }
+@@ -111,11 +111,16 @@ struct RuntimeGeometry final {
+   [[nodiscard]] static RuntimeGeometry from(const ModelDescriptor &descriptor, const DFlashDraftLayout &draft,
+                                             QwenTargetGeometry target, kv::Format kvFormat,
+                                             ops::GdnStateFormat stateFormat, StreamedParts parts,
+-                                            uint32_t lanes = ExecutionLimits::defaultLanes) {
++                                            uint32_t lanes = ExecutionLimits::defaultLanes, bool loopCD = false) {
+     if (!lanes || lanes > ExecutionLimits::maximumBatchWidth)
+       throw std::invalid_argument("invalid model runtime lanes");
+     RuntimeGeometry result;
+     target.lanes = lanes;
++    if (loopCD) {
++      const auto *profile = loopCDProfile(descriptor);
++      if (!profile) throw std::invalid_argument("--loop-cd is unsupported for this model");
++      target.loopCDAmateurPass = profile->amateurPass;
++    }
+     result.draft = draft;
+     result.target = std::move(target);
+     result.target.kvLayout = descriptor.targetKvLayout;
+diff --git a/runtime/ops/Sampling.cpp b/runtime/ops/Sampling.cpp
+index 42bc938cd..c9edeea63 100644
+--- a/runtime/ops/Sampling.cpp
++++ b/runtime/ops/Sampling.cpp
+@@ -170,11 +170,21 @@ void Sampling::addPenalties(metal::CommandGraph &graph, const SamplingBuffers &b
+             {kPenaltyThreads, 1, 1});
+ }
+ 
++static void addLoopCD(metal::CommandGraph &graph, const TargetSamplingParams &selection,
++                      const SamplingBuffers &buffers, uint64_t end, uint32_t lanes, uint32_t laneCap,
++                      const LoopCDSampling &loopCD) {
++  if (!loopCD.lanes) return;
++  requireBytes(loopCD.amateurLogits, end * selection.vocabulary * sizeof(float), "LoopCD amateur logits");
++  const LoopCDParams params{selection, loopCD.lanes, loopCD.weight, loopCD.logPlausibility};
++  graph.add("decode_loop_cd", {buffers.logits, loopCD.amateurLogits, buffers.constraintMasks, buffers.laneRows},
++            params, {laneCap, lanes, 1}, {kVocabularyThreads, 1, 1});
++}
++
+ void Sampling::addInitial(metal::CommandGraph &graph,
+                           std::span<const SamplingPolicy> policies,
+                           SamplingBuffers buffers, std::span<const uint32_t> rows,
+                           const StopTokens &stopTokens,
+-                          const PenaltyTable &penalties) const {
++                          const PenaltyTable &penalties, LoopCDSampling loopCD) const {
+   if (policies.empty() || policies.size() > kMaximumLanes || rows.size() != policies.size())
+     throw std::invalid_argument("invalid sampling batch width");
+   const uint32_t lanes = static_cast<uint32_t>(rows.size());
+@@ -191,6 +201,7 @@ void Sampling::addInitial(metal::CommandGraph &graph,
+   // Each lane's one row is its tree's root.
+   requireBytes(buffers.treeRows, end * sizeof(TreeRow), "verify tree row");
+   graph.add("decode_sample_first_rows", {buffers.laneRows, buffers.treeRows}, first, {lanes, 1, 1}, {1, 1, 1});
++  addLoopCD(graph, params, buffers, end, lanes, selected.laneCap, loopCD);
+   addPenalties(graph, buffers, penalties, penalized);
+   addSelection(graph, params, policies, buffers, selected);
+ }
+@@ -199,7 +210,7 @@ void Sampling::addVerify(metal::CommandGraph &graph,
+                          std::span<const SamplingPolicy> policies,
+                          SamplingBuffers buffers, const StepRows &step,
+                          const StopTokens &stopTokens,
+-                         const PenaltyTable &penalties) const {
++                         const PenaltyTable &penalties, LoopCDSampling loopCD) const {
+   requireStepRows(step);
+   if (policies.size() != step.lanes)
+     throw std::invalid_argument("invalid sampling batch width");
+@@ -207,6 +218,7 @@ void Sampling::addVerify(metal::CommandGraph &graph,
+   // draft's children.
+   const TargetRows selected{step.rows, step.laneCap, 1, true};
+   const TargetSamplingParams params = selection(policies, buffers, selected, stopTokens);
++  addLoopCD(graph, params, buffers, selected.end, step.lanes, selected.laneCap, loopCD);
+   addPenalties(graph, buffers, penalties, penaltyParams(policies, buffers, penalties, selected));
+   addSelection(graph, params, policies, buffers, selected);
+ }
+diff --git a/runtime/ops/Sampling.hpp b/runtime/ops/Sampling.hpp
+index 03d5344c6..1171b28c7 100644
+--- a/runtime/ops/Sampling.hpp
++++ b/runtime/ops/Sampling.hpp
+@@ -90,6 +90,13 @@ struct PenaltyTable final {
+   std::span<const uint32_t> rows;
+ };
+ 
++struct LoopCDSampling final {
++  metal::MetalBuffer amateurLogits{};
++  uint32_t lanes = 0; // bitmask of generation lanes
++  float weight = 0;
++  float logPlausibility = 0;
++};
++
+ struct SamplingWorkspace final {
+   uint64_t argmaxValuesBytes = 0;
+   uint64_t argmaxIndicesBytes = 0;
+@@ -202,12 +209,12 @@ class Sampling final {
+                   std::span<const SamplingPolicy> policies,
+                   SamplingBuffers buffers, std::span<const uint32_t> rows,
+                   const StopTokens &stopTokens,
+-                  const PenaltyTable &penalties) const;
++                  const PenaltyTable &penalties, LoopCDSampling loopCD = {}) const;
+   void addVerify(metal::CommandGraph &graph,
+                  std::span<const SamplingPolicy> policies,
+                  SamplingBuffers buffers, const StepRows &step,
+                  const StopTokens &stopTokens,
+-                 const PenaltyTable &penalties) const;
++                 const PenaltyTable &penalties, LoopCDSampling loopCD = {}) const;
+   // Each lane's acceptance of its rows of a decode step (addVerify's) as a
+   // tree: the path its rows' selections follow from its anchor, of which
+   // it retains at most maximumRetained[lane] rows (metal/abi/Sampling.h
+diff --git a/server/serve_options.py b/server/serve_options.py
+index ff3f9150d..520f2c6c5 100644
+--- a/server/serve_options.py
++++ b/server/serve_options.py
+@@ -927,6 +927,13 @@ def default(self):
+         ),
+         engine=EngineArgument("--activations"),
+     ),
++    ServeOption(
++        "--loop-cd",
++        "requests",
++        dict(action="store_true", default=False,
++             help="enable experimental loop-wise contrastive decoding (Inkling-2-Mini only)"),
++        engine=EngineArgument("--loop-cd", text=_spelled("on")),
++    ),
+     ServeOption(
+         "--verify-rows",
+         "requests",

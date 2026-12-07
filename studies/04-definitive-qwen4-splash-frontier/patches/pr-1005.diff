@@ -1,0 +1,921 @@
+diff --git a/dev/tests/engine/runtime_status_test.cpp b/dev/tests/engine/runtime_status_test.cpp
+index 66f2af546..69474f4a6 100644
+--- a/dev/tests/engine/runtime_status_test.cpp
++++ b/dev/tests/engine/runtime_status_test.cpp
+@@ -927,7 +927,8 @@ void testKvWindowStatus() {
+ 
+ // A streamed table's store (--ple-memory): null without one; with one its
+ // memory, per use its stages, rows, hit rate and stage latencies, its reads,
+-// prefetches and failure. An added field: the schema version stays.
++// prefetches and failure, its warm pass and what the later checks found of
++// the table in memory. Added fields: the schema version stays.
+ void testStreamedTableStatus() {
+   const auto memoryPlan = plan();
+   const auto status = [&](const std::optional<model::SparseRowStats> &table) {
+@@ -947,6 +948,12 @@ void testStreamedTableStatus() {
+   table.prefetchReadRows = 30000;
+   table.poisoned = true;
+   table.failure = "injected";
++  table.warmBytes = 28800138240;
++  table.warmedBytes = 4294967296;
++  table.warmNanoseconds = 2500000000;
++  table.warmResidentBytes = 3221225472;
++  table.rewarms = 2;
++  table.rewarmedBytes = 1073741824;
+   const std::string json = status(table);
+   require(json.find("\"streamed_table\":{\"table\":\"per_layer_token_embd.weight\",\"table_bytes\":28800138240,"
+                     "\"cache_bytes\":2147483648,\"cache_capacity_rows\":18000000,\"cached_rows\":1200,"
+@@ -958,7 +965,9 @@ void testStreamedTableStatus() {
+               json.find("\"read_errors\":0,\"read_ms\":{\"p50\":0,\"p95\":0,\"p99\":0,\"max\":0,\"total\":0,"
+                         "\"samples\":0},\"prefetch_requested_rows\":32768,") != std::string::npos &&
+               json.find("\"prefetch_read_rows\":30000,\"prefetch_dropped_rows\":0,\"poisoned\":true,"
+-                        "\"failure\":\"injected\"}") != std::string::npos &&
++                        "\"failure\":\"injected\",\"warm_bytes\":28800138240,\"warmed_bytes\":4294967296,"
++                        "\"warm_ms\":2500,\"warm_resident_bytes\":3221225472,\"rewarms\":2,"
++                        "\"rewarmed_bytes\":1073741824}") != std::string::npos &&
+               json.find("\"schema_version\":8,") != std::string::npos &&
+               json.find("\"weights_read_bytes\":22500,") != std::string::npos,
+           "the streamed table's status is missing or inaccurate");
+diff --git a/dev/tests/engine/sparse_row_store_test.cpp b/dev/tests/engine/sparse_row_store_test.cpp
+index 4b37b15ea..a5409498b 100644
+--- a/dev/tests/engine/sparse_row_store_test.cpp
++++ b/dev/tests/engine/sparse_row_store_test.cpp
+@@ -14,8 +14,11 @@
+ 
+ #include <fcntl.h>
+ #include <mach/mach.h>
++#include <sys/mman.h>
++#include <sys/sysctl.h>
+ #include <unistd.h>
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <chrono>
+ #include <condition_variable>
+@@ -23,6 +26,7 @@
+ #include <filesystem>
+ #include <functional>
+ #include <iostream>
++#include <memory>
+ #include <mutex>
+ #include <random>
+ #include <set>
+@@ -64,8 +68,11 @@ class MemoryReader final : public RowReader {
+     if (changed) throw SparseRowError("streamed table source was written while the model is loaded: memory");
+   }
+   [[nodiscard]] uint64_t size() const override { return bytes_.size(); }
++  // Cannot warm (it has no file) unless a hook says it did.
++  bool warm(uint64_t, uint64_t) override { return warmHook && warmHook(); }
+ 
+   std::function<void(uint64_t row)> hook;
++  std::function<bool()> warmHook;
+   std::atomic<bool> changed{false};
+   std::atomic<uint64_t> reads{0};
+ 
+@@ -517,6 +524,161 @@ void readsAnOpenFile(const std::filesystem::path &directory) {
+   require(truncated.stats().poisoned, "a truncated file did not poison its store");
+ }
+ 
++// The production reader reads a row as the aligned blocks it lies in: every
++// row of a file whose rows straddle block boundaries and whose last block is
++// short reads back exactly, from several threads at once.
++void readsRowsAcrossBlocks(const std::filesystem::path &directory) {
++  const auto path = directory / "blocks.bin";
++  const uint64_t rows = 3 * 4096 / 64 + 5; // past three 4 KiB blocks, ending inside a fourth
++  const std::vector<uint8_t> bytes = randomBytes(kOffset + rows * rowBytes, 9);
++  splash::test::writeFile(path, bytes);
++  const std::unique_ptr<RowReader> reader = openRowReader(std::make_shared<WeightSource>(path));
++  std::atomic<uint64_t> wrong{0};
++  std::vector<std::thread> threads;
++  for (uint32_t t = 0; t < 4; ++t)
++    threads.emplace_back([&, t] {
++      std::vector<uint8_t> row(rowBytes);
++      for (uint64_t id = t; id < rows; id += 4) {
++        reader->read(kOffset + id * rowBytes, row);
++        if (std::memcmp(row.data(), bytes.data() + kOffset + id * rowBytes, rowBytes)) wrong.fetch_add(1);
++      }
++    });
++  for (std::thread &thread : threads) thread.join();
++  require(!wrong.load(), "a row read across aligned blocks differs from the file's");
++}
++
++// Drops the file's pages from memory, as the system does when another process
++// needs them; false where none of the file's pages left.
++bool dropFromMemory(const std::filesystem::path &path, uint64_t bytes) {
++  const int file = open(path.c_str(), O_RDONLY);
++  require(file >= 0, "the warm test cannot open its file");
++  void *const map = mmap(nullptr, bytes, PROT_READ, MAP_SHARED, file, 0);
++  require(map != MAP_FAILED, "the warm test cannot map its file");
++  msync(map, bytes, MS_INVALIDATE);
++  std::vector<char> states((bytes + size_t(getpagesize()) - 1) / size_t(getpagesize()));
++  require(mincore(map, bytes, states.data()) == 0, "the warm test cannot ask which pages are in memory");
++  munmap(map, bytes);
++  close(file);
++  return std::ranges::any_of(states, [](char state) { return !(state & MINCORE_INCORE); });
++}
++
++// A store whose options hold room for its table reads the table once into
++// the file cache (SparseRowStoreOptions::warmBytes): all of its bytes from a
++// file, none from a reader that cannot, none when the table is larger than
++// the room. Its rows stage the same meanwhile, commit() returns once the
++// pass ended or took longer than warmWait, the pages the system drops
++// afterwards are read again, and a store that goes during the pass stops it.
++void warmsTheTable(const std::filesystem::path &directory) {
++  const auto path = directory / "warm.bin";
++  const uint64_t rows = (uint64_t{20} << 20) / rowBytes; // 20 MiB: three of the pass's 8 MiB chunks
++  const std::vector<uint8_t> bytes = randomBytes(kOffset + rows * rowBytes, 13);
++  splash::test::writeFile(path, bytes);
++  const uint64_t tableBytes = rows * rowBytes;
++  const auto warmed = [&](uint64_t room) {
++    SparseRowStoreOptions options = optionsOf(bytesFor(1024, 64), 2, 64);
++    options.warmBytes = room;
++    options.warmCheck = std::chrono::milliseconds(10);
++    return std::make_unique<SparseRowStore>(tableOf(rows), openRowReader(std::make_shared<WeightSource>(path)),
++                                            std::move(options));
++  };
++  {
++    const std::unique_ptr<SparseRowStore> store = warmed(tableBytes);
++    std::vector<uint8_t> staged(rowBytes);
++    std::vector<uint32_t> slots(1);
++    const std::vector<uint32_t> last{uint32_t(rows - 1)};
++    store->stage(last, staged, slots, SparseRowUse::Decode);
++    require(std::memcmp(staged.data(), bytes.data() + kOffset + (rows - 1) * rowBytes, rowBytes) == 0,
++            "a row staged during the warm pass differs from the file's");
++    store->commit();
++    SparseRowStats stats = store->stats();
++    require(stats.warmBytes == tableBytes && stats.warmedBytes == tableBytes &&
++                stats.warmResidentBytes == tableBytes && !stats.rewarms && !stats.poisoned,
++            "commit() returned before the warm pass read the whole table");
++    // Dropped pages are read again at the next check, unless the system
++    // reports memory pressure (the store then waits) or drops none.
++    int pressure = 1;
++    size_t size = sizeof pressure;
++    sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &size, nullptr, 0);
++    if (pressure <= 1 && dropFromMemory(path, bytes.size())) {
++      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
++      do {
++        std::this_thread::sleep_for(std::chrono::milliseconds(5));
++        stats = store->stats();
++      } while ((!stats.rewarms || stats.warmResidentBytes < tableBytes) && std::chrono::steady_clock::now() < deadline);
++      require(stats.rewarms && stats.rewarmedBytes && stats.rewarmedBytes <= stats.rewarms * tableBytes &&
++                  stats.warmResidentBytes == tableBytes,
++              "the store did not read the dropped pages of its table again");
++      const std::vector<uint32_t> first{0};
++      store->stage(first, staged, slots, SparseRowUse::Decode);
++      require(std::memcmp(staged.data(), bytes.data() + kOffset, rowBytes) == 0,
++              "a row staged after the table was read again differs from the file's");
++      // While steps run, a stage every fraction of a millisecond here, the
++      // pages are read again between the stages, a short read after each.
++      std::atomic<bool> staging{true};
++      std::atomic<uint64_t> wrong{0};
++      std::thread stager([&] {
++        std::vector<uint8_t> row(rowBytes);
++        std::vector<uint32_t> slot(1);
++        for (uint32_t id = 0; staging.load(); id = (id + 7919) % uint32_t(rows)) {
++          store->stage(std::vector<uint32_t>{id}, row, slot, SparseRowUse::Decode);
++          if (std::memcmp(row.data(), bytes.data() + kOffset + uint64_t(id) * rowBytes, rowBytes)) wrong.fetch_add(1);
++          std::this_thread::sleep_for(std::chrono::microseconds(200));
++        }
++      });
++      const uint64_t before = stats.rewarms;
++      if (dropFromMemory(path, bytes.size())) {
++        const auto busyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
++        do {
++          std::this_thread::sleep_for(std::chrono::milliseconds(5));
++          stats = store->stats();
++        } while ((stats.rewarms == before || stats.warmResidentBytes < tableBytes) &&
++                 std::chrono::steady_clock::now() < busyDeadline);
++        staging.store(false);
++        stager.join();
++        require(stats.rewarms > before && stats.warmResidentBytes == tableBytes,
++                "the store did not read its dropped pages again while stages ran");
++      } else {
++        staging.store(false);
++        stager.join();
++      }
++      require(!wrong.load(), "a row staged while the table was read again differs from the file's");
++    }
++  }
++  require(warmed(tableBytes - 1)->stats().warmBytes == 0, "a table larger than the room was warmed");
++  require(warmed(0)->stats().warmBytes == 0, "a store without room warmed its table");
++  warmed(tableBytes).reset(); // goes during its pass
++  Fixture memory(64, 32);
++  require(memory.store->stats().warmBytes == 0, "a store without warm room warmed");
++  SparseRowStoreOptions options = optionsOf(bytesFor(32, 64), 2, 64);
++  options.warmBytes = ~uint64_t{0};
++  SparseRowStore cannot(tableOf(64), std::make_unique<MemoryReader>(randomBytes(kOffset + 64 * rowBytes, 3)),
++                        std::move(options));
++  std::this_thread::sleep_for(std::chrono::milliseconds(20));
++  require(cannot.stats().warmedBytes == 0, "a reader without a file cache counted warmed bytes");
++  // A pass that takes longer than warmWait: commit() returns without it, and
++  // the pass ends later, between stages.
++  std::atomic<bool> open{false};
++  auto slowReader = std::make_unique<MemoryReader>(randomBytes(kOffset + 64 * rowBytes, 5));
++  slowReader->warmHook = [&open] {
++    while (!open.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    return true;
++  };
++  options = optionsOf(bytesFor(32, 64), 2, 64);
++  options.warmBytes = ~uint64_t{0};
++  options.warmWait = std::chrono::milliseconds(10);
++  SparseRowStore slow(tableOf(64), std::move(slowReader), std::move(options));
++  slow.commit();
++  require(slow.stats().warmedBytes == 0, "commit() waited for a warm pass longer than its limit");
++  std::vector<uint8_t> staged(rowBytes);
++  std::vector<uint32_t> slots(1);
++  slow.stage(std::vector<uint32_t>{7}, staged, slots, SparseRowUse::Decode);
++  open.store(true);
++  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
++  while (slow.stats().warmedBytes < 64 * rowBytes && std::chrono::steady_clock::now() < deadline)
++    std::this_thread::sleep_for(std::chrono::milliseconds(5));
++  require(slow.stats().warmedBytes == 64 * rowBytes, "a warm pass commit() stopped waiting for did not end");
++}
++
+ } // namespace
+ 
+ int main() {
+@@ -544,6 +706,8 @@ int main() {
+       dropsAFailedPrefetch();
+       concurrentUse();
+       readsAnOpenFile(directory.path());
++      readsRowsAcrossBlocks(directory.path());
++      warmsTheTable(directory.path());
+       keepsTheSourceIdentity(directory.path());
+     }
+   } catch (const std::exception &error) {
+diff --git a/dev/tests/engine/status_golden.json b/dev/tests/engine/status_golden.json
+index e982a5bb1..c4d6be1d1 100644
+--- a/dev/tests/engine/status_golden.json
++++ b/dev/tests/engine/status_golden.json
+@@ -1 +1 @@
+-{"schema_version":8,"ready":true,"maximum_context_tokens":102400,"memory_pressure":"normal","thermal_state":"fair","admission":{"waiting":3,"waiting_memory":2,"waiting_concurrency":1,"held_behind_refusal":4,"restoring":1,"suspended":1,"draining":true,"oldest_wait_ms":1250,"stalled_wait_ms":0},"loop":{"max_tick_ms":1843.25,"stall_budget_ms":30000,"tick_host_ms":{"p50":0.512,"p95":1.024,"p99":2.048,"max":1.75,"total":4.5,"samples":12}},"identity":{"cache":{"loaded_model_layout_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","build_id":"build","dtype":"q8s8_f32_scale_per_token_head_k_token_major_v_dimension_major","block_tokens":32,"cached_states":"int8","activations":"auto","rope_scaling":null},"kv":{"target_model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","format":"int8","quantization":"symmetric_int8","scale_type":"float32","key_layout":"token_major","value_layout":"dimension_major"}},"memory_plan":{"valid":true,"maximum_context_tokens":262144,"device":{"device_name":"test","macos_version":"26.4.0","apple_gpu_family":9,"gpu_core_count":0,"physical_memory_bytes":34359738368,"recommended_max_working_set_bytes":25769803776,"max_buffer_length_bytes":17179869184,"max_threadgroup_memory_bytes":32768,"max_threadgroup_width":1024,"has_unified_memory":true},"model":{"model_name":"Qwen3.8-27B","maximum_context_tokens":262144,"attention_layers":16,"kv_heads":4,"head_dimension":256,"kv_page_tokens":32,"kv_format":"int8","kv_elements_per_scale":256,"kv_page_bytes":1064960,"state_format":"fp32","memory":{"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"page_table_bytes":0,"window_table_bytes":0,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0}},"budget":{"physical_memory_bytes":34359738368,"recommended_working_set_bytes":25769803776,"configured_memory_limit_bytes":0,"working_set_margin_bytes":1073741824,"hard_budget_bytes":24696061952,"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"maximum_batch_width":4,"default_lanes_context_tokens":0,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0,"host_held_back_bytes":0,"fixed_runtime_bytes":5995339776,"dynamic_budget_bytes":18700722176,"cached_states_bytes":0,"kv_page_tokens":32,"kv_page_bytes":1064960,"kv_extent_pages":128,"kv_smallest_extent_pages":128,"kv_extent_bytes":136314880,"kv_capacity_pages":17152,"kv_capacity_bytes":18266193920,"kv_capacity_tokens":548864,"kv_index_page_bytes":0,"concurrent_requests":0,"more_requests_context_tokens":0,"more_requests_bytes":0,"kv_spill":null,"context_bounds":{"window":262144,"resident":262144,"spilled":0,"disk":0,"bound":"model"},"minimum_dynamic_bytes":486903808,"minimum_required_bytes":6482243584,"deficit_bytes":0}},"memory_actual":{"allocated_bytes":4294967296,"current_bytes":4294967296,"peak_bytes":4294967296},"memory_governor":{"limit_bytes":24696061952,"charged_bytes":4294967296,"headroom_bytes":20401094656,"growth_allowed":true,"denied_reservations":0,"system_pressure":"normal","host_measurement_valid":true,"host_available_bytes":8589934592,"host_reserve_bytes":2147483648,"host_spare_bytes":8589934592,"host_spare_reserve_bytes":2147483648,"host_headroom_bytes":6442450944,"host_telemetry":{"phys_footprint_bytes":5368709120,"compressed_bytes":268435456,"file_backed_bytes":3221225472,"inactive_bytes":2147483648,"filecache_min_bytes":6442450944},"accounts":[{"name":"kv","floor_bytes":131072,"current_bytes":524288,"cap_bytes":1048576,"unit_bytes":131072,"grows":5,"shrinks":3},{"name":"experts","floor_bytes":536870912,"current_bytes":805306368,"cap_bytes":1073741824,"unit_bytes":268435456,"grows":1,"shrinks":2}],"owed":{"transfers":2,"bytes":262144,"to_claims_bytes":131072,"oldest_ms":12.5},"claims":{"waiting":2,"bytes":131072,"oldest_ms":1250},"count_checks":{"covered":40,"overcounted":1,"short_releases":2}},"memory_audit":{"scope":"startup_warmup","valid":true,"error":"none","categorized_bytes":5676572672,"backend_unclassified_bytes":0,"device_untracked_bytes":0,"device_peak_deviation_basis_points":0,"actual_headroom_bytes":19019489280,"backend_allocated_bytes":5676572672,"device_current_allocated_bytes":5676572672,"device_peak_allocated_bytes":5676572672,"backend_peak_allocated_bytes":5676572672},"weights":{"idle_release_seconds":600,"released":false,"restoring":false,"restores":2,"restore_failures":1},"streamed_table":{"table":"per_layer_token_embd.weight","table_bytes":28800138240,"cache_bytes":2147483648,"cache_capacity_rows":18000000,"cached_rows":1200,"evictions":0,"prefill":{"stages":0,"requested_rows":0,"unique_rows":0,"hit_rows":0,"read_rows":0,"hit_rate":0,"stage_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"decode":{"stages":10,"requested_rows":1280,"unique_rows":1000,"hit_rows":750,"read_rows":250,"hit_rate":0.75,"stage_ms":{"p50":1.024,"p95":2.048,"p99":4.096,"max":3.25,"total":12.5,"samples":10}},"read_bytes":22500,"read_retries":0,"read_errors":0,"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"prefetch_requested_rows":0,"prefetch_read_rows":0,"prefetch_dropped_rows":0,"poisoned":false,"failure":""},"streamed_experts":{"cap_bytes":1073741824,"floor_bytes":536870912,"chunks":3,"cap_chunks":4,"shrinks":2,"regrows":1,"arena_bytes":805306368,"staging_bytes":33554432,"slots":3072,"experts":10240,"resident":3000,"slot_bytes":[262144],"prefill":{"loads":0,"routed":0,"read":0,"prefetched":0,"read_ahead":0,"hit_rate":0,"read_bytes":0,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"decode":{"loads":480,"routed":4000,"read":1000,"prefetched":600,"read_ahead":900,"hit_rate":0.75,"read_bytes":1973000000,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"failure":""},"kv_spill":{"requests":{"spill":1,"resident":2,"converted":1,"bounded":1,"length_ends":0,"converted_bounded":0,"converted_length_ends":0,"refused":{"quota":0,"write_budget":0,"closed":0},"waiting_quota":0},"pages":{"index":0,"index_bytes":0,"spilled":640,"spilled_bytes":272629760},"write_through":{"pages":640,"bytes":272629760,"in_flight":0,"failures":0,"paused":false},"spill_moves":640,"unspills":0,"releases":0,"released_pages":0,"rewrites":0,"restores":{"index_pages":2,"whole_pages":0,"ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"quota":{"active_limit_bytes":34359738368,"held_bytes":272629760,"committed_bytes":0,"revoked":0},"index_runway_bytes":0,"block_cache":{"bytes":408944640,"target_bytes":408944640,"floor_bytes":408944640,"slots_per_layer":8192,"lanes":1,"resolves":24,"entries":98304,"paged":0,"hits":60000,"read":37280,"hit_rate":0.6167763158,"ghost_hits":0,"read_bytes":310000000,"read_failures":0,"resolve_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"history_stream":{"commands":2,"layers":24,"pages":7500,"bytes":249600000,"staging_bytes":1056440320,"buffers":2,"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"wait_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"ane_ffn":{"state":"stopped","share":0.235,"minimum_rows":1037,"reason":"an evaluation did not complete within 2 s","split_commands":12,"reruns":1,"ane_ms":10752.5,"evaluations":768},"kv":{"block_tokens":32,"pages_allocated":128,"pages_active":24,"extents_active":2,"active_bytes":262144,"pages_cache":32,"pages_free":72,"allocated_bytes":524288,"reclaimable_bytes":131072,"extent_allocations":5,"extent_releases":3,"extent_allocate_max_ms":2.5,"extent_release_max_ms":0.75,"extent_compactions":2,"pages_moved":9,"extent_compact_max_ms":1.25,"window":{"window_pages":16,"pinned_blocks":4,"window_units":6,"upgrades":1,"refused_states":2}},"state":{"entries":2,"pinned":0,"in_use":2,"in_use_evictions":5,"bytes":128,"allocated_bytes":350224384,"active_lanes":1,"idle_gdn_cells":1,"idle_cached_cells":4,"idle_draft_rings":2,"idle_context_windows":3,"publications":0,"evictions":0,"checkpoint_entries":1,"checkpoint_bytes":64,"checkpoint_evictions":4,"checkpoint_retirements":3,"disk_hits":1,"disk_promotions":0,"disk_promotions_skipped":0,"disk_bytes":1,"offloads":1,"offload_failures":2,"invalidations":0},"disk":{"capacity_bytes":34359738368,"limit_bytes":8589934592,"used_bytes":4096,"file_bytes":24680,"volume_available_bytes":46170898432,"writes_gated":"budget","write_budget_bytes":0,"writes_deferred_ms":2.5,"read_bytes":12345,"spilled_kv_read_bytes":559600000,"weights_read_bytes":1973022500,"written_bytes":67890,"written_last_hour_bytes":16384,"written_last_day_bytes":65536,"kv_blocks":0,"kv_bytes":0,"kv_demotions":0,"kv_demotion_failures":0,"kv_demotions_refused":0,"kv_restores":3,"kv_restore_failures":0,"kv_pending_pages":0,"persistent":true,"kv_copies":64,"kv_copy_failures":0,"kv_rewrites":0,"kv_rewritten_bytes":0,"written_by":{"states":0,"kv_demotions":0,"kv_copies":0,"kv_window_parts":0},"damage":{"checksum_failures":0,"cut_copies":0},"quota_given_up":{"window_parts":0,"kv_copies":4,"state_copies":1,"states":3,"states_in_use":0},"taken_back":{"states":2,"kv_blocks":96,"bytes":4096,"left_behind":1},"write_behind":{"waiting":1,"durable":5,"unneeded":3,"refused":0}},"cache":{"probe_hashed_blocks":7,"hits":1,"cold_misses":2,"hit_rate":0.3333333333,"kv_hit_tokens":128,"kv_disk_hit_tokens":96,"lost_state_misses":0,"reused_tokens":64,"prompt_tokens":256,"reused_disk_tokens":32,"token_hit_rate":0.25,"deduplicated_kv_tokens":96,"replay_state_publications":0,"deduplicated_state_publications":2,"recycled_state_publications":1,"disk_state_publications":4,"state_captures":6,"capture_cuts":1,"replay_state_publication_failures":0,"lazy_junctions":1,"junction_materializations":1,"junction_materialization_failures":0,"checkpoint_publications":3,"checkpoint_publication_failures":1,"resource_suspensions":5,"priority_suspensions":2,"resource_resumptions":0,"resource_replay_tokens":1234,"reuse_ends":{"nothing_matched":2,"prefix_end":1,"kv_without_state":0,"disk_read_failed":0}},"draft_context":{"target_prefill_rows":10000,"prompt_end_rows":2048,"materialization_rows":31,"avoided_rows":7921,"restore_skipped":1,"resets":2},"verify_rows":"auto","model_timing":{"scope":"model_lifetime","prefill":{"last_gpu_ms":5250,"last_wall_ms":116921.479,"total_gpu_ms":500500,"total_wall_ms":700250},"decode":{"last_gpu_ms":72.5,"last_wall_ms":83,"total_gpu_ms":1125,"total_wall_ms":1500}},"constraint_masks":{"overlap_batches":5,"overlap_requests":8,"last_target_forward_gpu_ms":72.5,"total_target_forward_gpu_ms":250,"last_residual_wait_ms":1.5,"total_residual_wait_ms":12},"images":{"encodes":3,"embedding_reuses":4,"embedding_evictions":9,"arena_bytes":5,"cached_bytes":6,"state_held_bytes":7,"rows_bytes":8},"scheduler":{"queued":0,"waiting_resources":0,"waiting_prefix":3,"prefilling":0,"decoding":0,"waiting_mask":0,"terminal":0,"prefill_batches":4,"prefill_rows":4096,"decode_batches":4,"decode_batches_by_width":{"b1":1,"b2":1,"b3":1,"b4":1},"decode_gap_target_ms":500,"contended_prefill_ms":{"p50":262.144,"p95":524.288,"p99":524.288,"max":480,"total":1200,"samples":3},"prefill_units":6,"pass_commands":1,"abandoned_pass_commands":1,"bound_cuts":1,"index_page_conflicts":2,"replans":1},"active_requests":[{"id":7,"phase":"prefill","priority":"foreground","prompt_tokens":4096,"prompt_processed":2048,"generated_tokens":0,"max_new_tokens":256,"kv_mode":"resident","age_ms":1500.5},{"id":9,"phase":"decode","priority":"normal","prompt_tokens":512,"prompt_processed":512,"generated_tokens":40,"max_new_tokens":128,"kv_mode":"resident","age_ms":2250.25}],"requests":{"submitted":3,"completed":2,"cancelled":0,"timed_out":1,"failed":0},"metrics":{"ttft_ms":{"p50":0,"p95":0,"samples":0},"ttft_parts_ms":{"own_prefill":{"p50":524.288,"p95":1048.576,"p99":1048.576,"max":600,"total":900,"samples":2},"claim_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"decode":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"other_prefill":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"unit_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"rest":{"p50":16.384,"p95":32.768,"p99":32.768,"max":20,"total":30,"samples":2}},"itl_ms":{"p50":0,"p95":0,"samples":0},"decode_gap_ms":{"p50":32.768,"p95":65.536,"p99":131.072,"max":96.5,"total":1240,"samples":31},"decode_gap_causes":{"prefill_unit":{"gaps":3,"ms":1950.5},"claim_wait":{"gaps":1,"ms":700},"ssd_read":{"gaps":0,"ms":0},"pool_release":{"gaps":0,"ms":0},"replan":{"gaps":0,"ms":0},"other":{"gaps":0,"ms":0},"prefill_ms":1500},"prefill_input_tokens":4096,"prefill_wall_ms":0,"prefill_tokens_per_second":0,"decode_output_tokens":32,"decode_wall_ms":10,"decode_cycle_ms":12.5,"decode_tokens_per_second":0,"drafted_tokens":28,"accepted_draft_tokens":20,"draft_acceptance_rate":0.7142857143,"capacity_failures":0,"metal_failures":0,"current_prefill_batch":{"valid":false,"width":0,"input_tokens":0,"output_tokens":0,"drafted_tokens":0,"accepted_draft_tokens":0,"wall_ms":0,"tokens_per_second":0},"current_decode_batch":{"valid":true,"width":3,"input_tokens":0,"output_tokens":4,"drafted_tokens":21,"accepted_draft_tokens":15,"wall_ms":1.5,"tokens_per_second":2666}},"warmup":{"prefill_2048":true,"prefill_row_classes":true,"decode_b1":true,"decode_b2":true,"decode_b3":true,"decode_b4":true,"composite_state_restore":true,"memory_limited_steps":[],"detail":"rows=2048"},"metal":{"healthy":true,"failure_reason":"","pipelines_created_while_serving":0}}
++{"schema_version":8,"ready":true,"maximum_context_tokens":102400,"memory_pressure":"normal","thermal_state":"fair","admission":{"waiting":3,"waiting_memory":2,"waiting_concurrency":1,"held_behind_refusal":4,"restoring":1,"suspended":1,"draining":true,"oldest_wait_ms":1250,"stalled_wait_ms":0},"loop":{"max_tick_ms":1843.25,"stall_budget_ms":30000,"tick_host_ms":{"p50":0.512,"p95":1.024,"p99":2.048,"max":1.75,"total":4.5,"samples":12}},"identity":{"cache":{"loaded_model_layout_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","build_id":"build","dtype":"q8s8_f32_scale_per_token_head_k_token_major_v_dimension_major","block_tokens":32,"cached_states":"int8","activations":"auto","rope_scaling":null},"kv":{"target_model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","format":"int8","quantization":"symmetric_int8","scale_type":"float32","key_layout":"token_major","value_layout":"dimension_major"}},"memory_plan":{"valid":true,"maximum_context_tokens":262144,"device":{"device_name":"test","macos_version":"26.4.0","apple_gpu_family":9,"gpu_core_count":0,"physical_memory_bytes":34359738368,"recommended_max_working_set_bytes":25769803776,"max_buffer_length_bytes":17179869184,"max_threadgroup_memory_bytes":32768,"max_threadgroup_width":1024,"has_unified_memory":true},"model":{"model_name":"Qwen3.8-27B","maximum_context_tokens":262144,"attention_layers":16,"kv_heads":4,"head_dimension":256,"kv_page_tokens":32,"kv_format":"int8","kv_elements_per_scale":256,"kv_page_bytes":1064960,"state_format":"fp32","memory":{"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"page_table_bytes":0,"window_table_bytes":0,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0}},"budget":{"physical_memory_bytes":34359738368,"recommended_working_set_bytes":25769803776,"configured_memory_limit_bytes":0,"working_set_margin_bytes":1073741824,"hard_budget_bytes":24696061952,"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"maximum_batch_width":4,"default_lanes_context_tokens":0,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0,"host_held_back_bytes":0,"fixed_runtime_bytes":5995339776,"dynamic_budget_bytes":18700722176,"cached_states_bytes":0,"kv_page_tokens":32,"kv_page_bytes":1064960,"kv_extent_pages":128,"kv_smallest_extent_pages":128,"kv_extent_bytes":136314880,"kv_capacity_pages":17152,"kv_capacity_bytes":18266193920,"kv_capacity_tokens":548864,"kv_index_page_bytes":0,"concurrent_requests":0,"more_requests_context_tokens":0,"more_requests_bytes":0,"kv_spill":null,"context_bounds":{"window":262144,"resident":262144,"spilled":0,"disk":0,"bound":"model"},"minimum_dynamic_bytes":486903808,"minimum_required_bytes":6482243584,"deficit_bytes":0}},"memory_actual":{"allocated_bytes":4294967296,"current_bytes":4294967296,"peak_bytes":4294967296},"memory_governor":{"limit_bytes":24696061952,"charged_bytes":4294967296,"headroom_bytes":20401094656,"growth_allowed":true,"denied_reservations":0,"system_pressure":"normal","host_measurement_valid":true,"host_available_bytes":8589934592,"host_reserve_bytes":2147483648,"host_spare_bytes":8589934592,"host_spare_reserve_bytes":2147483648,"host_headroom_bytes":6442450944,"host_telemetry":{"phys_footprint_bytes":5368709120,"compressed_bytes":268435456,"file_backed_bytes":3221225472,"inactive_bytes":2147483648,"filecache_min_bytes":6442450944},"accounts":[{"name":"kv","floor_bytes":131072,"current_bytes":524288,"cap_bytes":1048576,"unit_bytes":131072,"grows":5,"shrinks":3},{"name":"experts","floor_bytes":536870912,"current_bytes":805306368,"cap_bytes":1073741824,"unit_bytes":268435456,"grows":1,"shrinks":2}],"owed":{"transfers":2,"bytes":262144,"to_claims_bytes":131072,"oldest_ms":12.5},"claims":{"waiting":2,"bytes":131072,"oldest_ms":1250},"count_checks":{"covered":40,"overcounted":1,"short_releases":2}},"memory_audit":{"scope":"startup_warmup","valid":true,"error":"none","categorized_bytes":5676572672,"backend_unclassified_bytes":0,"device_untracked_bytes":0,"device_peak_deviation_basis_points":0,"actual_headroom_bytes":19019489280,"backend_allocated_bytes":5676572672,"device_current_allocated_bytes":5676572672,"device_peak_allocated_bytes":5676572672,"backend_peak_allocated_bytes":5676572672},"weights":{"idle_release_seconds":600,"released":false,"restoring":false,"restores":2,"restore_failures":1},"streamed_table":{"table":"per_layer_token_embd.weight","table_bytes":28800138240,"cache_bytes":2147483648,"cache_capacity_rows":18000000,"cached_rows":1200,"evictions":0,"prefill":{"stages":0,"requested_rows":0,"unique_rows":0,"hit_rows":0,"read_rows":0,"hit_rate":0,"stage_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"decode":{"stages":10,"requested_rows":1280,"unique_rows":1000,"hit_rows":750,"read_rows":250,"hit_rate":0.75,"stage_ms":{"p50":1.024,"p95":2.048,"p99":4.096,"max":3.25,"total":12.5,"samples":10}},"read_bytes":22500,"read_retries":0,"read_errors":0,"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"prefetch_requested_rows":0,"prefetch_read_rows":0,"prefetch_dropped_rows":0,"poisoned":false,"failure":"","warm_bytes":0,"warmed_bytes":0,"warm_ms":0,"warm_resident_bytes":0,"rewarms":0,"rewarmed_bytes":0},"streamed_experts":{"cap_bytes":1073741824,"floor_bytes":536870912,"chunks":3,"cap_chunks":4,"shrinks":2,"regrows":1,"arena_bytes":805306368,"staging_bytes":33554432,"slots":3072,"experts":10240,"resident":3000,"slot_bytes":[262144],"prefill":{"loads":0,"routed":0,"read":0,"prefetched":0,"read_ahead":0,"hit_rate":0,"read_bytes":0,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"decode":{"loads":480,"routed":4000,"read":1000,"prefetched":600,"read_ahead":900,"hit_rate":0.75,"read_bytes":1973000000,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"failure":""},"kv_spill":{"requests":{"spill":1,"resident":2,"converted":1,"bounded":1,"length_ends":0,"converted_bounded":0,"converted_length_ends":0,"refused":{"quota":0,"write_budget":0,"closed":0},"waiting_quota":0},"pages":{"index":0,"index_bytes":0,"spilled":640,"spilled_bytes":272629760},"write_through":{"pages":640,"bytes":272629760,"in_flight":0,"failures":0,"paused":false},"spill_moves":640,"unspills":0,"releases":0,"released_pages":0,"rewrites":0,"restores":{"index_pages":2,"whole_pages":0,"ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"quota":{"active_limit_bytes":34359738368,"held_bytes":272629760,"committed_bytes":0,"revoked":0},"index_runway_bytes":0,"block_cache":{"bytes":408944640,"target_bytes":408944640,"floor_bytes":408944640,"slots_per_layer":8192,"lanes":1,"resolves":24,"entries":98304,"paged":0,"hits":60000,"read":37280,"hit_rate":0.6167763158,"ghost_hits":0,"read_bytes":310000000,"read_failures":0,"resolve_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"history_stream":{"commands":2,"layers":24,"pages":7500,"bytes":249600000,"staging_bytes":1056440320,"buffers":2,"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"wait_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"ane_ffn":{"state":"stopped","share":0.235,"minimum_rows":1037,"reason":"an evaluation did not complete within 2 s","split_commands":12,"reruns":1,"ane_ms":10752.5,"evaluations":768},"kv":{"block_tokens":32,"pages_allocated":128,"pages_active":24,"extents_active":2,"active_bytes":262144,"pages_cache":32,"pages_free":72,"allocated_bytes":524288,"reclaimable_bytes":131072,"extent_allocations":5,"extent_releases":3,"extent_allocate_max_ms":2.5,"extent_release_max_ms":0.75,"extent_compactions":2,"pages_moved":9,"extent_compact_max_ms":1.25,"window":{"window_pages":16,"pinned_blocks":4,"window_units":6,"upgrades":1,"refused_states":2}},"state":{"entries":2,"pinned":0,"in_use":2,"in_use_evictions":5,"bytes":128,"allocated_bytes":350224384,"active_lanes":1,"idle_gdn_cells":1,"idle_cached_cells":4,"idle_draft_rings":2,"idle_context_windows":3,"publications":0,"evictions":0,"checkpoint_entries":1,"checkpoint_bytes":64,"checkpoint_evictions":4,"checkpoint_retirements":3,"disk_hits":1,"disk_promotions":0,"disk_promotions_skipped":0,"disk_bytes":1,"offloads":1,"offload_failures":2,"invalidations":0},"disk":{"capacity_bytes":34359738368,"limit_bytes":8589934592,"used_bytes":4096,"file_bytes":24680,"volume_available_bytes":46170898432,"writes_gated":"budget","write_budget_bytes":0,"writes_deferred_ms":2.5,"read_bytes":12345,"spilled_kv_read_bytes":559600000,"weights_read_bytes":1973022500,"written_bytes":67890,"written_last_hour_bytes":16384,"written_last_day_bytes":65536,"kv_blocks":0,"kv_bytes":0,"kv_demotions":0,"kv_demotion_failures":0,"kv_demotions_refused":0,"kv_restores":3,"kv_restore_failures":0,"kv_pending_pages":0,"persistent":true,"kv_copies":64,"kv_copy_failures":0,"kv_rewrites":0,"kv_rewritten_bytes":0,"written_by":{"states":0,"kv_demotions":0,"kv_copies":0,"kv_window_parts":0},"damage":{"checksum_failures":0,"cut_copies":0},"quota_given_up":{"window_parts":0,"kv_copies":4,"state_copies":1,"states":3,"states_in_use":0},"taken_back":{"states":2,"kv_blocks":96,"bytes":4096,"left_behind":1},"write_behind":{"waiting":1,"durable":5,"unneeded":3,"refused":0}},"cache":{"probe_hashed_blocks":7,"hits":1,"cold_misses":2,"hit_rate":0.3333333333,"kv_hit_tokens":128,"kv_disk_hit_tokens":96,"lost_state_misses":0,"reused_tokens":64,"prompt_tokens":256,"reused_disk_tokens":32,"token_hit_rate":0.25,"deduplicated_kv_tokens":96,"replay_state_publications":0,"deduplicated_state_publications":2,"recycled_state_publications":1,"disk_state_publications":4,"state_captures":6,"capture_cuts":1,"replay_state_publication_failures":0,"lazy_junctions":1,"junction_materializations":1,"junction_materialization_failures":0,"checkpoint_publications":3,"checkpoint_publication_failures":1,"resource_suspensions":5,"priority_suspensions":2,"resource_resumptions":0,"resource_replay_tokens":1234,"reuse_ends":{"nothing_matched":2,"prefix_end":1,"kv_without_state":0,"disk_read_failed":0}},"draft_context":{"target_prefill_rows":10000,"prompt_end_rows":2048,"materialization_rows":31,"avoided_rows":7921,"restore_skipped":1,"resets":2},"verify_rows":"auto","model_timing":{"scope":"model_lifetime","prefill":{"last_gpu_ms":5250,"last_wall_ms":116921.479,"total_gpu_ms":500500,"total_wall_ms":700250},"decode":{"last_gpu_ms":72.5,"last_wall_ms":83,"total_gpu_ms":1125,"total_wall_ms":1500}},"constraint_masks":{"overlap_batches":5,"overlap_requests":8,"last_target_forward_gpu_ms":72.5,"total_target_forward_gpu_ms":250,"last_residual_wait_ms":1.5,"total_residual_wait_ms":12},"images":{"encodes":3,"embedding_reuses":4,"embedding_evictions":9,"arena_bytes":5,"cached_bytes":6,"state_held_bytes":7,"rows_bytes":8},"scheduler":{"queued":0,"waiting_resources":0,"waiting_prefix":3,"prefilling":0,"decoding":0,"waiting_mask":0,"terminal":0,"prefill_batches":4,"prefill_rows":4096,"decode_batches":4,"decode_batches_by_width":{"b1":1,"b2":1,"b3":1,"b4":1},"decode_gap_target_ms":500,"contended_prefill_ms":{"p50":262.144,"p95":524.288,"p99":524.288,"max":480,"total":1200,"samples":3},"prefill_units":6,"pass_commands":1,"abandoned_pass_commands":1,"bound_cuts":1,"index_page_conflicts":2,"replans":1},"active_requests":[{"id":7,"phase":"prefill","priority":"foreground","prompt_tokens":4096,"prompt_processed":2048,"generated_tokens":0,"max_new_tokens":256,"kv_mode":"resident","age_ms":1500.5},{"id":9,"phase":"decode","priority":"normal","prompt_tokens":512,"prompt_processed":512,"generated_tokens":40,"max_new_tokens":128,"kv_mode":"resident","age_ms":2250.25}],"requests":{"submitted":3,"completed":2,"cancelled":0,"timed_out":1,"failed":0},"metrics":{"ttft_ms":{"p50":0,"p95":0,"samples":0},"ttft_parts_ms":{"own_prefill":{"p50":524.288,"p95":1048.576,"p99":1048.576,"max":600,"total":900,"samples":2},"claim_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"decode":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"other_prefill":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"unit_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"rest":{"p50":16.384,"p95":32.768,"p99":32.768,"max":20,"total":30,"samples":2}},"itl_ms":{"p50":0,"p95":0,"samples":0},"decode_gap_ms":{"p50":32.768,"p95":65.536,"p99":131.072,"max":96.5,"total":1240,"samples":31},"decode_gap_causes":{"prefill_unit":{"gaps":3,"ms":1950.5},"claim_wait":{"gaps":1,"ms":700},"ssd_read":{"gaps":0,"ms":0},"pool_release":{"gaps":0,"ms":0},"replan":{"gaps":0,"ms":0},"other":{"gaps":0,"ms":0},"prefill_ms":1500},"prefill_input_tokens":4096,"prefill_wall_ms":0,"prefill_tokens_per_second":0,"decode_output_tokens":32,"decode_wall_ms":10,"decode_cycle_ms":12.5,"decode_tokens_per_second":0,"drafted_tokens":28,"accepted_draft_tokens":20,"draft_acceptance_rate":0.7142857143,"capacity_failures":0,"metal_failures":0,"current_prefill_batch":{"valid":false,"width":0,"input_tokens":0,"output_tokens":0,"drafted_tokens":0,"accepted_draft_tokens":0,"wall_ms":0,"tokens_per_second":0},"current_decode_batch":{"valid":true,"width":3,"input_tokens":0,"output_tokens":4,"drafted_tokens":21,"accepted_draft_tokens":15,"wall_ms":1.5,"tokens_per_second":2666}},"warmup":{"prefill_2048":true,"prefill_row_classes":true,"decode_b1":true,"decode_b2":true,"decode_b3":true,"decode_b4":true,"composite_state_restore":true,"memory_limited_steps":[],"detail":"rows=2048"},"metal":{"healthy":true,"failure_reason":"","pipelines_created_while_serving":0}}
+diff --git a/dev/tests/engine/status_variants_golden.jsonl b/dev/tests/engine/status_variants_golden.jsonl
+index fd6845790..c4279e4f5 100644
+--- a/dev/tests/engine/status_variants_golden.jsonl
++++ b/dev/tests/engine/status_variants_golden.jsonl
+@@ -1,2 +1,2 @@
+-{"variant":"spilling","status":{"schema_version":8,"ready":true,"maximum_context_tokens":102400,"memory_pressure":"normal","thermal_state":"fair","admission":{"waiting":3,"waiting_memory":2,"waiting_concurrency":1,"held_behind_refusal":4,"restoring":1,"suspended":1,"draining":true,"oldest_wait_ms":1250,"stalled_wait_ms":0},"loop":{"max_tick_ms":1843.25,"stall_budget_ms":30000,"tick_host_ms":{"p50":0.512,"p95":1.024,"p99":2.048,"max":1.75,"total":4.5,"samples":12}},"identity":{"cache":{"loaded_model_layout_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","build_id":"build","dtype":"q8s8_f32_scale_per_token_head_k_token_major_v_dimension_major","block_tokens":32,"cached_states":"int8","activations":"auto","rope_scaling":null},"kv":{"target_model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","format":"int8","quantization":"symmetric_int8","scale_type":"float32","key_layout":"token_major","value_layout":"dimension_major"}},"memory_plan":{"valid":true,"maximum_context_tokens":262144,"device":{"device_name":"test","macos_version":"26.4.0","apple_gpu_family":9,"gpu_core_count":0,"physical_memory_bytes":34359738368,"recommended_max_working_set_bytes":25769803776,"max_buffer_length_bytes":17179869184,"max_threadgroup_memory_bytes":32768,"max_threadgroup_width":1024,"has_unified_memory":true},"model":{"model_name":"Qwen3.8-27B","maximum_context_tokens":262144,"attention_layers":12,"kv_heads":2,"head_dimension":256,"kv_page_tokens":32,"kv_format":"int8","kv_elements_per_scale":256,"kv_page_bytes":423936,"state_format":"fp32","memory":{"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"page_table_bytes":0,"window_table_bytes":0,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0}},"budget":{"physical_memory_bytes":34359738368,"recommended_working_set_bytes":25769803776,"configured_memory_limit_bytes":0,"working_set_margin_bytes":1073741824,"hard_budget_bytes":24696061952,"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"maximum_batch_width":4,"default_lanes_context_tokens":0,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0,"host_held_back_bytes":0,"fixed_runtime_bytes":5995339776,"dynamic_budget_bytes":18700722176,"cached_states_bytes":0,"kv_page_tokens":32,"kv_page_bytes":423936,"kv_extent_pages":256,"kv_smallest_extent_pages":256,"kv_extent_bytes":108527616,"kv_capacity_pages":42752,"kv_capacity_bytes":18124111872,"kv_capacity_tokens":1368064,"kv_index_page_bytes":24576,"concurrent_requests":0,"more_requests_context_tokens":0,"more_requests_bytes":0,"kv_spill":{"dense_pages":64,"window_pages":65,"group_pages":256,"slot_bytes":425984,"lane_slots":4096,"hot_floor_bytes":408944640,"hot_target_bytes":817889280,"hot_limit_bytes":1635778560,"staging_buffers":2,"staging_bytes":1056440320,"index_runway_bytes":6291456,"floor_tokens":2048,"floor_bytes":1500000000},"context_bounds":{"window":262144,"resident":262144,"spilled":300000,"disk":400000,"bound":"model"},"minimum_dynamic_bytes":459481088,"minimum_required_bytes":6454820864,"deficit_bytes":0}},"memory_actual":{"allocated_bytes":4294967296,"current_bytes":4294967296,"peak_bytes":4294967296},"memory_governor":{"limit_bytes":24696061952,"charged_bytes":4294967296,"headroom_bytes":20401094656,"growth_allowed":true,"denied_reservations":0,"system_pressure":"normal","host_measurement_valid":true,"host_available_bytes":8589934592,"host_reserve_bytes":2147483648,"host_spare_bytes":8589934592,"host_spare_reserve_bytes":2147483648,"host_headroom_bytes":6442450944,"host_telemetry":{"phys_footprint_bytes":5368709120,"compressed_bytes":268435456,"file_backed_bytes":3221225472,"inactive_bytes":2147483648,"filecache_min_bytes":6442450944},"accounts":[{"name":"kv","floor_bytes":131072,"current_bytes":524288,"cap_bytes":1048576,"unit_bytes":131072,"grows":5,"shrinks":3},{"name":"experts","floor_bytes":536870912,"current_bytes":805306368,"cap_bytes":1073741824,"unit_bytes":268435456,"grows":1,"shrinks":2}],"owed":{"transfers":2,"bytes":262144,"to_claims_bytes":131072,"oldest_ms":12.5},"claims":{"waiting":2,"bytes":131072,"oldest_ms":1250},"count_checks":{"covered":40,"overcounted":1,"short_releases":2}},"memory_audit":{"scope":"startup_warmup","valid":true,"error":"none","categorized_bytes":5648785408,"backend_unclassified_bytes":0,"device_untracked_bytes":0,"device_peak_deviation_basis_points":0,"actual_headroom_bytes":19047276544,"backend_allocated_bytes":5648785408,"device_current_allocated_bytes":5648785408,"device_peak_allocated_bytes":5648785408,"backend_peak_allocated_bytes":5648785408},"weights":{"idle_release_seconds":600,"released":false,"restoring":false,"restores":2,"restore_failures":1},"streamed_table":{"table":"per_layer_token_embd.weight","table_bytes":28800138240,"cache_bytes":2147483648,"cache_capacity_rows":18000000,"cached_rows":1200,"evictions":0,"prefill":{"stages":0,"requested_rows":0,"unique_rows":0,"hit_rows":0,"read_rows":0,"hit_rate":0,"stage_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"decode":{"stages":10,"requested_rows":1280,"unique_rows":1000,"hit_rows":750,"read_rows":250,"hit_rate":0.75,"stage_ms":{"p50":1.024,"p95":2.048,"p99":4.096,"max":3.25,"total":12.5,"samples":10}},"read_bytes":22500,"read_retries":0,"read_errors":0,"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"prefetch_requested_rows":0,"prefetch_read_rows":0,"prefetch_dropped_rows":0,"poisoned":false,"failure":""},"streamed_experts":{"cap_bytes":1073741824,"floor_bytes":536870912,"chunks":3,"cap_chunks":4,"shrinks":2,"regrows":1,"arena_bytes":805306368,"staging_bytes":33554432,"slots":3072,"experts":10240,"resident":3000,"slot_bytes":[262144],"prefill":{"loads":0,"routed":0,"read":0,"prefetched":0,"read_ahead":0,"hit_rate":0,"read_bytes":0,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"decode":{"loads":480,"routed":4000,"read":1000,"prefetched":600,"read_ahead":900,"hit_rate":0.75,"read_bytes":1973000000,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"failure":""},"kv_spill":{"requests":{"spill":1,"resident":2,"converted":1,"bounded":1,"length_ends":0,"converted_bounded":0,"converted_length_ends":0,"refused":{"quota":0,"write_budget":0,"closed":0},"waiting_quota":0},"pages":{"index":0,"index_bytes":0,"spilled":640,"spilled_bytes":272629760},"write_through":{"pages":640,"bytes":272629760,"in_flight":0,"failures":0,"paused":false},"spill_moves":640,"unspills":0,"releases":0,"released_pages":0,"rewrites":0,"restores":{"index_pages":2,"whole_pages":0,"ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"quota":{"active_limit_bytes":34359738368,"held_bytes":272629760,"committed_bytes":0,"revoked":0},"index_runway_bytes":0,"block_cache":null,"history_stream":null},"ane_ffn":{"state":"split","share":0.41,"minimum_rows":640,"reason":"at share 0.41 for chunks of 640 rows or more","split_commands":3,"reruns":1,"ane_ms":1234.5,"evaluations":192},"kv":{"block_tokens":32,"pages_allocated":128,"pages_active":24,"extents_active":2,"active_bytes":262144,"pages_cache":32,"pages_free":72,"allocated_bytes":524288,"reclaimable_bytes":131072,"extent_allocations":5,"extent_releases":3,"extent_allocate_max_ms":2.5,"extent_release_max_ms":0.75,"extent_compactions":2,"pages_moved":9,"extent_compact_max_ms":1.25,"window":{"window_pages":16,"pinned_blocks":4,"window_units":6,"upgrades":1,"refused_states":2}},"state":{"entries":2,"pinned":0,"in_use":2,"in_use_evictions":5,"bytes":128,"allocated_bytes":350224384,"active_lanes":1,"idle_gdn_cells":1,"idle_cached_cells":4,"idle_draft_rings":2,"idle_context_windows":3,"publications":0,"evictions":0,"checkpoint_entries":1,"checkpoint_bytes":64,"checkpoint_evictions":4,"checkpoint_retirements":3,"disk_hits":1,"disk_promotions":0,"disk_promotions_skipped":0,"disk_bytes":1,"offloads":1,"offload_failures":2,"invalidations":0},"disk":{"capacity_bytes":34359738368,"limit_bytes":8589934592,"used_bytes":4096,"file_bytes":24680,"volume_available_bytes":46170898432,"writes_gated":"closed","write_budget_bytes":0,"writes_deferred_ms":2.5,"read_bytes":12345,"spilled_kv_read_bytes":0,"weights_read_bytes":1973022500,"written_bytes":67890,"written_last_hour_bytes":16384,"written_last_day_bytes":65536,"kv_blocks":0,"kv_bytes":0,"kv_demotions":0,"kv_demotion_failures":0,"kv_demotions_refused":0,"kv_restores":3,"kv_restore_failures":0,"kv_pending_pages":0,"persistent":true,"kv_copies":64,"kv_copy_failures":0,"kv_rewrites":0,"kv_rewritten_bytes":0,"written_by":{"states":0,"kv_demotions":0,"kv_copies":0,"kv_window_parts":0},"damage":{"checksum_failures":0,"cut_copies":0},"quota_given_up":{"window_parts":0,"kv_copies":4,"state_copies":1,"states":3,"states_in_use":0},"taken_back":{"states":2,"kv_blocks":96,"bytes":4096,"left_behind":1},"write_behind":{"waiting":1,"durable":5,"unneeded":3,"refused":0}},"cache":{"probe_hashed_blocks":7,"hits":1,"cold_misses":2,"hit_rate":0.3333333333,"kv_hit_tokens":128,"kv_disk_hit_tokens":96,"lost_state_misses":0,"reused_tokens":64,"prompt_tokens":256,"reused_disk_tokens":32,"token_hit_rate":0.25,"deduplicated_kv_tokens":96,"replay_state_publications":0,"deduplicated_state_publications":2,"recycled_state_publications":1,"disk_state_publications":4,"state_captures":6,"capture_cuts":1,"replay_state_publication_failures":0,"lazy_junctions":1,"junction_materializations":1,"junction_materialization_failures":0,"checkpoint_publications":3,"checkpoint_publication_failures":1,"resource_suspensions":5,"priority_suspensions":2,"resource_resumptions":0,"resource_replay_tokens":1234,"reuse_ends":{"nothing_matched":2,"prefix_end":1,"kv_without_state":0,"disk_read_failed":0}},"draft_context":{"target_prefill_rows":10000,"prompt_end_rows":2048,"materialization_rows":31,"avoided_rows":7921,"restore_skipped":1,"resets":2},"verify_rows":"auto","model_timing":{"scope":"model_lifetime","prefill":{"last_gpu_ms":5250,"last_wall_ms":116921.479,"total_gpu_ms":500500,"total_wall_ms":700250},"decode":{"last_gpu_ms":72.5,"last_wall_ms":83,"total_gpu_ms":1125,"total_wall_ms":1500}},"constraint_masks":{"overlap_batches":5,"overlap_requests":8,"last_target_forward_gpu_ms":72.5,"total_target_forward_gpu_ms":250,"last_residual_wait_ms":1.5,"total_residual_wait_ms":12},"images":{"encodes":3,"embedding_reuses":4,"embedding_evictions":9,"arena_bytes":5,"cached_bytes":6,"state_held_bytes":7,"rows_bytes":8},"scheduler":{"queued":0,"waiting_resources":0,"waiting_prefix":3,"prefilling":0,"decoding":0,"waiting_mask":0,"terminal":0,"prefill_batches":4,"prefill_rows":4096,"decode_batches":4,"decode_batches_by_width":{"b1":1,"b2":1,"b3":1,"b4":1},"decode_gap_target_ms":500,"contended_prefill_ms":{"p50":262.144,"p95":524.288,"p99":524.288,"max":480,"total":1200,"samples":3},"prefill_units":6,"pass_commands":1,"abandoned_pass_commands":1,"bound_cuts":1,"index_page_conflicts":2,"replans":1},"active_requests":[{"id":7,"phase":"prefill","priority":"foreground","prompt_tokens":4096,"prompt_processed":2048,"generated_tokens":0,"max_new_tokens":256,"kv_mode":"resident","age_ms":1500.5},{"id":9,"phase":"decode","priority":"normal","prompt_tokens":512,"prompt_processed":512,"generated_tokens":40,"max_new_tokens":128,"kv_mode":"spill","age_ms":2250.25}],"requests":{"submitted":3,"completed":2,"cancelled":0,"timed_out":1,"failed":0},"metrics":{"ttft_ms":{"p50":0,"p95":0,"samples":0},"ttft_parts_ms":{"own_prefill":{"p50":524.288,"p95":1048.576,"p99":1048.576,"max":600,"total":900,"samples":2},"claim_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"decode":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"other_prefill":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"unit_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"rest":{"p50":16.384,"p95":32.768,"p99":32.768,"max":20,"total":30,"samples":2}},"itl_ms":{"p50":0,"p95":0,"samples":0},"decode_gap_ms":{"p50":32.768,"p95":65.536,"p99":131.072,"max":96.5,"total":1240,"samples":31},"decode_gap_causes":{"prefill_unit":{"gaps":3,"ms":1950.5},"claim_wait":{"gaps":1,"ms":700},"ssd_read":{"gaps":0,"ms":0},"pool_release":{"gaps":0,"ms":0},"replan":{"gaps":0,"ms":0},"other":{"gaps":0,"ms":0},"prefill_ms":1500},"prefill_input_tokens":4096,"prefill_wall_ms":0,"prefill_tokens_per_second":0,"decode_output_tokens":32,"decode_wall_ms":10,"decode_cycle_ms":12.5,"decode_tokens_per_second":0,"drafted_tokens":28,"accepted_draft_tokens":20,"draft_acceptance_rate":0.7142857143,"capacity_failures":0,"metal_failures":0,"current_prefill_batch":{"valid":false,"width":0,"input_tokens":0,"output_tokens":0,"drafted_tokens":0,"accepted_draft_tokens":0,"wall_ms":0,"tokens_per_second":0},"current_decode_batch":{"valid":true,"width":3,"input_tokens":0,"output_tokens":4,"drafted_tokens":21,"accepted_draft_tokens":15,"wall_ms":1.5,"tokens_per_second":2666}},"warmup":{"prefill_2048":true,"prefill_row_classes":true,"decode_b1":true,"decode_b2":true,"decode_b3":false,"decode_b4":false,"composite_state_restore":true,"memory_limited_steps":["decode_b3","decode_b4"],"detail":"rows=2048"},"metal":{"healthy":true,"failure_reason":"","pipelines_created_while_serving":0}}}
++{"variant":"spilling","status":{"schema_version":8,"ready":true,"maximum_context_tokens":102400,"memory_pressure":"normal","thermal_state":"fair","admission":{"waiting":3,"waiting_memory":2,"waiting_concurrency":1,"held_behind_refusal":4,"restoring":1,"suspended":1,"draining":true,"oldest_wait_ms":1250,"stalled_wait_ms":0},"loop":{"max_tick_ms":1843.25,"stall_budget_ms":30000,"tick_host_ms":{"p50":0.512,"p95":1.024,"p99":2.048,"max":1.75,"total":4.5,"samples":12}},"identity":{"cache":{"loaded_model_layout_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","build_id":"build","dtype":"q8s8_f32_scale_per_token_head_k_token_major_v_dimension_major","block_tokens":32,"cached_states":"int8","activations":"auto","rope_scaling":null},"kv":{"target_model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","format":"int8","quantization":"symmetric_int8","scale_type":"float32","key_layout":"token_major","value_layout":"dimension_major"}},"memory_plan":{"valid":true,"maximum_context_tokens":262144,"device":{"device_name":"test","macos_version":"26.4.0","apple_gpu_family":9,"gpu_core_count":0,"physical_memory_bytes":34359738368,"recommended_max_working_set_bytes":25769803776,"max_buffer_length_bytes":17179869184,"max_threadgroup_memory_bytes":32768,"max_threadgroup_width":1024,"has_unified_memory":true},"model":{"model_name":"Qwen3.8-27B","maximum_context_tokens":262144,"attention_layers":12,"kv_heads":2,"head_dimension":256,"kv_page_tokens":32,"kv_format":"int8","kv_elements_per_scale":256,"kv_page_bytes":423936,"state_format":"fp32","memory":{"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"page_table_bytes":0,"window_table_bytes":0,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0}},"budget":{"physical_memory_bytes":34359738368,"recommended_working_set_bytes":25769803776,"configured_memory_limit_bytes":0,"working_set_margin_bytes":1073741824,"hard_budget_bytes":24696061952,"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"maximum_batch_width":4,"default_lanes_context_tokens":0,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0,"host_held_back_bytes":0,"fixed_runtime_bytes":5995339776,"dynamic_budget_bytes":18700722176,"cached_states_bytes":0,"kv_page_tokens":32,"kv_page_bytes":423936,"kv_extent_pages":256,"kv_smallest_extent_pages":256,"kv_extent_bytes":108527616,"kv_capacity_pages":42752,"kv_capacity_bytes":18124111872,"kv_capacity_tokens":1368064,"kv_index_page_bytes":24576,"concurrent_requests":0,"more_requests_context_tokens":0,"more_requests_bytes":0,"kv_spill":{"dense_pages":64,"window_pages":65,"group_pages":256,"slot_bytes":425984,"lane_slots":4096,"hot_floor_bytes":408944640,"hot_target_bytes":817889280,"hot_limit_bytes":1635778560,"staging_buffers":2,"staging_bytes":1056440320,"index_runway_bytes":6291456,"floor_tokens":2048,"floor_bytes":1500000000},"context_bounds":{"window":262144,"resident":262144,"spilled":300000,"disk":400000,"bound":"model"},"minimum_dynamic_bytes":459481088,"minimum_required_bytes":6454820864,"deficit_bytes":0}},"memory_actual":{"allocated_bytes":4294967296,"current_bytes":4294967296,"peak_bytes":4294967296},"memory_governor":{"limit_bytes":24696061952,"charged_bytes":4294967296,"headroom_bytes":20401094656,"growth_allowed":true,"denied_reservations":0,"system_pressure":"normal","host_measurement_valid":true,"host_available_bytes":8589934592,"host_reserve_bytes":2147483648,"host_spare_bytes":8589934592,"host_spare_reserve_bytes":2147483648,"host_headroom_bytes":6442450944,"host_telemetry":{"phys_footprint_bytes":5368709120,"compressed_bytes":268435456,"file_backed_bytes":3221225472,"inactive_bytes":2147483648,"filecache_min_bytes":6442450944},"accounts":[{"name":"kv","floor_bytes":131072,"current_bytes":524288,"cap_bytes":1048576,"unit_bytes":131072,"grows":5,"shrinks":3},{"name":"experts","floor_bytes":536870912,"current_bytes":805306368,"cap_bytes":1073741824,"unit_bytes":268435456,"grows":1,"shrinks":2}],"owed":{"transfers":2,"bytes":262144,"to_claims_bytes":131072,"oldest_ms":12.5},"claims":{"waiting":2,"bytes":131072,"oldest_ms":1250},"count_checks":{"covered":40,"overcounted":1,"short_releases":2}},"memory_audit":{"scope":"startup_warmup","valid":true,"error":"none","categorized_bytes":5648785408,"backend_unclassified_bytes":0,"device_untracked_bytes":0,"device_peak_deviation_basis_points":0,"actual_headroom_bytes":19047276544,"backend_allocated_bytes":5648785408,"device_current_allocated_bytes":5648785408,"device_peak_allocated_bytes":5648785408,"backend_peak_allocated_bytes":5648785408},"weights":{"idle_release_seconds":600,"released":false,"restoring":false,"restores":2,"restore_failures":1},"streamed_table":{"table":"per_layer_token_embd.weight","table_bytes":28800138240,"cache_bytes":2147483648,"cache_capacity_rows":18000000,"cached_rows":1200,"evictions":0,"prefill":{"stages":0,"requested_rows":0,"unique_rows":0,"hit_rows":0,"read_rows":0,"hit_rate":0,"stage_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"decode":{"stages":10,"requested_rows":1280,"unique_rows":1000,"hit_rows":750,"read_rows":250,"hit_rate":0.75,"stage_ms":{"p50":1.024,"p95":2.048,"p99":4.096,"max":3.25,"total":12.5,"samples":10}},"read_bytes":22500,"read_retries":0,"read_errors":0,"read_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"prefetch_requested_rows":0,"prefetch_read_rows":0,"prefetch_dropped_rows":0,"poisoned":false,"failure":"","warm_bytes":0,"warmed_bytes":0,"warm_ms":0,"warm_resident_bytes":0,"rewarms":0,"rewarmed_bytes":0},"streamed_experts":{"cap_bytes":1073741824,"floor_bytes":536870912,"chunks":3,"cap_chunks":4,"shrinks":2,"regrows":1,"arena_bytes":805306368,"staging_bytes":33554432,"slots":3072,"experts":10240,"resident":3000,"slot_bytes":[262144],"prefill":{"loads":0,"routed":0,"read":0,"prefetched":0,"read_ahead":0,"hit_rate":0,"read_bytes":0,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"decode":{"loads":480,"routed":4000,"read":1000,"prefetched":600,"read_ahead":900,"hit_rate":0.75,"read_bytes":1973000000,"host_steps":{"pickup_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"work_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"resume_ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}}},"failure":""},"kv_spill":{"requests":{"spill":1,"resident":2,"converted":1,"bounded":1,"length_ends":0,"converted_bounded":0,"converted_length_ends":0,"refused":{"quota":0,"write_budget":0,"closed":0},"waiting_quota":0},"pages":{"index":0,"index_bytes":0,"spilled":640,"spilled_bytes":272629760},"write_through":{"pages":640,"bytes":272629760,"in_flight":0,"failures":0,"paused":false},"spill_moves":640,"unspills":0,"releases":0,"released_pages":0,"rewrites":0,"restores":{"index_pages":2,"whole_pages":0,"ms":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0}},"quota":{"active_limit_bytes":34359738368,"held_bytes":272629760,"committed_bytes":0,"revoked":0},"index_runway_bytes":0,"block_cache":null,"history_stream":null},"ane_ffn":{"state":"split","share":0.41,"minimum_rows":640,"reason":"at share 0.41 for chunks of 640 rows or more","split_commands":3,"reruns":1,"ane_ms":1234.5,"evaluations":192},"kv":{"block_tokens":32,"pages_allocated":128,"pages_active":24,"extents_active":2,"active_bytes":262144,"pages_cache":32,"pages_free":72,"allocated_bytes":524288,"reclaimable_bytes":131072,"extent_allocations":5,"extent_releases":3,"extent_allocate_max_ms":2.5,"extent_release_max_ms":0.75,"extent_compactions":2,"pages_moved":9,"extent_compact_max_ms":1.25,"window":{"window_pages":16,"pinned_blocks":4,"window_units":6,"upgrades":1,"refused_states":2}},"state":{"entries":2,"pinned":0,"in_use":2,"in_use_evictions":5,"bytes":128,"allocated_bytes":350224384,"active_lanes":1,"idle_gdn_cells":1,"idle_cached_cells":4,"idle_draft_rings":2,"idle_context_windows":3,"publications":0,"evictions":0,"checkpoint_entries":1,"checkpoint_bytes":64,"checkpoint_evictions":4,"checkpoint_retirements":3,"disk_hits":1,"disk_promotions":0,"disk_promotions_skipped":0,"disk_bytes":1,"offloads":1,"offload_failures":2,"invalidations":0},"disk":{"capacity_bytes":34359738368,"limit_bytes":8589934592,"used_bytes":4096,"file_bytes":24680,"volume_available_bytes":46170898432,"writes_gated":"closed","write_budget_bytes":0,"writes_deferred_ms":2.5,"read_bytes":12345,"spilled_kv_read_bytes":0,"weights_read_bytes":1973022500,"written_bytes":67890,"written_last_hour_bytes":16384,"written_last_day_bytes":65536,"kv_blocks":0,"kv_bytes":0,"kv_demotions":0,"kv_demotion_failures":0,"kv_demotions_refused":0,"kv_restores":3,"kv_restore_failures":0,"kv_pending_pages":0,"persistent":true,"kv_copies":64,"kv_copy_failures":0,"kv_rewrites":0,"kv_rewritten_bytes":0,"written_by":{"states":0,"kv_demotions":0,"kv_copies":0,"kv_window_parts":0},"damage":{"checksum_failures":0,"cut_copies":0},"quota_given_up":{"window_parts":0,"kv_copies":4,"state_copies":1,"states":3,"states_in_use":0},"taken_back":{"states":2,"kv_blocks":96,"bytes":4096,"left_behind":1},"write_behind":{"waiting":1,"durable":5,"unneeded":3,"refused":0}},"cache":{"probe_hashed_blocks":7,"hits":1,"cold_misses":2,"hit_rate":0.3333333333,"kv_hit_tokens":128,"kv_disk_hit_tokens":96,"lost_state_misses":0,"reused_tokens":64,"prompt_tokens":256,"reused_disk_tokens":32,"token_hit_rate":0.25,"deduplicated_kv_tokens":96,"replay_state_publications":0,"deduplicated_state_publications":2,"recycled_state_publications":1,"disk_state_publications":4,"state_captures":6,"capture_cuts":1,"replay_state_publication_failures":0,"lazy_junctions":1,"junction_materializations":1,"junction_materialization_failures":0,"checkpoint_publications":3,"checkpoint_publication_failures":1,"resource_suspensions":5,"priority_suspensions":2,"resource_resumptions":0,"resource_replay_tokens":1234,"reuse_ends":{"nothing_matched":2,"prefix_end":1,"kv_without_state":0,"disk_read_failed":0}},"draft_context":{"target_prefill_rows":10000,"prompt_end_rows":2048,"materialization_rows":31,"avoided_rows":7921,"restore_skipped":1,"resets":2},"verify_rows":"auto","model_timing":{"scope":"model_lifetime","prefill":{"last_gpu_ms":5250,"last_wall_ms":116921.479,"total_gpu_ms":500500,"total_wall_ms":700250},"decode":{"last_gpu_ms":72.5,"last_wall_ms":83,"total_gpu_ms":1125,"total_wall_ms":1500}},"constraint_masks":{"overlap_batches":5,"overlap_requests":8,"last_target_forward_gpu_ms":72.5,"total_target_forward_gpu_ms":250,"last_residual_wait_ms":1.5,"total_residual_wait_ms":12},"images":{"encodes":3,"embedding_reuses":4,"embedding_evictions":9,"arena_bytes":5,"cached_bytes":6,"state_held_bytes":7,"rows_bytes":8},"scheduler":{"queued":0,"waiting_resources":0,"waiting_prefix":3,"prefilling":0,"decoding":0,"waiting_mask":0,"terminal":0,"prefill_batches":4,"prefill_rows":4096,"decode_batches":4,"decode_batches_by_width":{"b1":1,"b2":1,"b3":1,"b4":1},"decode_gap_target_ms":500,"contended_prefill_ms":{"p50":262.144,"p95":524.288,"p99":524.288,"max":480,"total":1200,"samples":3},"prefill_units":6,"pass_commands":1,"abandoned_pass_commands":1,"bound_cuts":1,"index_page_conflicts":2,"replans":1},"active_requests":[{"id":7,"phase":"prefill","priority":"foreground","prompt_tokens":4096,"prompt_processed":2048,"generated_tokens":0,"max_new_tokens":256,"kv_mode":"resident","age_ms":1500.5},{"id":9,"phase":"decode","priority":"normal","prompt_tokens":512,"prompt_processed":512,"generated_tokens":40,"max_new_tokens":128,"kv_mode":"spill","age_ms":2250.25}],"requests":{"submitted":3,"completed":2,"cancelled":0,"timed_out":1,"failed":0},"metrics":{"ttft_ms":{"p50":0,"p95":0,"samples":0},"ttft_parts_ms":{"own_prefill":{"p50":524.288,"p95":1048.576,"p99":1048.576,"max":600,"total":900,"samples":2},"claim_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"decode":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"other_prefill":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"unit_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"rest":{"p50":16.384,"p95":32.768,"p99":32.768,"max":20,"total":30,"samples":2}},"itl_ms":{"p50":0,"p95":0,"samples":0},"decode_gap_ms":{"p50":32.768,"p95":65.536,"p99":131.072,"max":96.5,"total":1240,"samples":31},"decode_gap_causes":{"prefill_unit":{"gaps":3,"ms":1950.5},"claim_wait":{"gaps":1,"ms":700},"ssd_read":{"gaps":0,"ms":0},"pool_release":{"gaps":0,"ms":0},"replan":{"gaps":0,"ms":0},"other":{"gaps":0,"ms":0},"prefill_ms":1500},"prefill_input_tokens":4096,"prefill_wall_ms":0,"prefill_tokens_per_second":0,"decode_output_tokens":32,"decode_wall_ms":10,"decode_cycle_ms":12.5,"decode_tokens_per_second":0,"drafted_tokens":28,"accepted_draft_tokens":20,"draft_acceptance_rate":0.7142857143,"capacity_failures":0,"metal_failures":0,"current_prefill_batch":{"valid":false,"width":0,"input_tokens":0,"output_tokens":0,"drafted_tokens":0,"accepted_draft_tokens":0,"wall_ms":0,"tokens_per_second":0},"current_decode_batch":{"valid":true,"width":3,"input_tokens":0,"output_tokens":4,"drafted_tokens":21,"accepted_draft_tokens":15,"wall_ms":1.5,"tokens_per_second":2666}},"warmup":{"prefill_2048":true,"prefill_row_classes":true,"decode_b1":true,"decode_b2":true,"decode_b3":false,"decode_b4":false,"composite_state_restore":true,"memory_limited_steps":["decode_b3","decode_b4"],"detail":"rows=2048"},"metal":{"healthy":true,"failure_reason":"","pipelines_created_while_serving":0}}}
+ {"variant":"resident","status":{"schema_version":8,"ready":false,"maximum_context_tokens":102400,"memory_pressure":"normal","thermal_state":"fair","admission":{"waiting":3,"waiting_memory":2,"waiting_concurrency":1,"held_behind_refusal":4,"restoring":1,"suspended":1,"draining":true,"oldest_wait_ms":1250,"stalled_wait_ms":0},"loop":{"max_tick_ms":1843.25,"stall_budget_ms":30000,"tick_host_ms":{"p50":0.512,"p95":1.024,"p99":2.048,"max":1.75,"total":4.5,"samples":12}},"identity":{"cache":{"loaded_model_layout_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","build_id":"build","dtype":"bf16_k_token_major_v_token_major","block_tokens":32,"cached_states":"int8","activations":"auto","rope_scaling":{"type":"yarn","factor":3.814697265625,"original_context_tokens":262144}},"kv":{"target_model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","format":"bf16","quantization":"none","scale_type":"none","key_layout":"token_major","value_layout":"token_major"}},"memory_plan":{"valid":true,"maximum_context_tokens":262144,"device":{"device_name":"test","macos_version":"26.4.0","apple_gpu_family":9,"gpu_core_count":0,"physical_memory_bytes":34359738368,"recommended_max_working_set_bytes":25769803776,"max_buffer_length_bytes":17179869184,"max_threadgroup_memory_bytes":32768,"max_threadgroup_width":1024,"has_unified_memory":true},"model":{"model_name":"Qwen3.8-27B","maximum_context_tokens":262144,"attention_layers":49,"kv_heads":4,"head_dimension":128,"kv_page_tokens":32,"kv_format":"int8","kv_elements_per_scale":128,"kv_page_bytes":473088,"state_format":"fp32","memory":{"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"page_table_bytes":0,"window_table_bytes":0,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0}},"budget":{"physical_memory_bytes":34359738368,"recommended_working_set_bytes":25769803776,"configured_memory_limit_bytes":0,"working_set_margin_bytes":1073741824,"hard_budget_bytes":24696061952,"target_weights_bytes":2147483648,"draft_weights_bytes":1073741824,"vision_weights_bytes":1073741824,"maximum_batch_width":4,"default_lanes_context_tokens":0,"lane_state_bytes":350224384,"shared_prefill_bytes":734396416,"shared_decode_bytes":160669696,"pipeline_reserve_bytes":268435456,"runtime_overhead_reserve_bytes":536870912,"streamed_table_bytes":0,"ane_ffn_bytes":0,"state_staging_bytes":0,"host_held_back_bytes":0,"fixed_runtime_bytes":5995339776,"dynamic_budget_bytes":18700722176,"cached_states_bytes":0,"kv_page_tokens":32,"kv_page_bytes":473088,"kv_extent_pages":256,"kv_smallest_extent_pages":256,"kv_extent_bytes":121110528,"kv_capacity_pages":38400,"kv_capacity_bytes":18166579200,"kv_capacity_tokens":1221024,"kv_index_page_bytes":0,"concurrent_requests":0,"more_requests_context_tokens":0,"more_requests_bytes":0,"kv_window":{"floor_pages":243},"kv_spill":null,"context_bounds":{"window":262144,"resident":262144,"spilled":0,"disk":0,"bound":"model"},"minimum_dynamic_bytes":471517184,"minimum_required_bytes":6466856960,"deficit_bytes":0}},"memory_actual":{"allocated_bytes":4294967296,"current_bytes":4294967296,"peak_bytes":4294967296},"memory_governor":{"limit_bytes":24696061952,"charged_bytes":4294967296,"headroom_bytes":20401094656,"growth_allowed":true,"denied_reservations":0,"system_pressure":"normal","host_measurement_valid":true,"host_available_bytes":8589934592,"host_reserve_bytes":2147483648,"host_spare_bytes":8589934592,"host_spare_reserve_bytes":2147483648,"host_headroom_bytes":6442450944,"host_telemetry":null,"accounts":[],"owed":{"transfers":2,"bytes":262144,"to_claims_bytes":131072,"oldest_ms":12.5},"claims":{"waiting":2,"bytes":131072,"oldest_ms":1250},"count_checks":{"covered":40,"overcounted":1,"short_releases":2}},"memory_audit":{"scope":"startup_warmup","valid":true,"error":"none","categorized_bytes":5661368320,"backend_unclassified_bytes":0,"device_untracked_bytes":0,"device_peak_deviation_basis_points":0,"actual_headroom_bytes":19034693632,"backend_allocated_bytes":5661368320,"device_current_allocated_bytes":5661368320,"device_peak_allocated_bytes":5661368320,"backend_peak_allocated_bytes":5661368320},"weights":{"idle_release_seconds":null,"released":false,"restoring":false,"restores":2,"restore_failures":1},"streamed_table":null,"streamed_experts":null,"ane_ffn":{"state":"off","share":0,"minimum_rows":0,"reason":"as given","split_commands":0,"reruns":1,"ane_ms":0,"evaluations":0},"kv":{"block_tokens":32,"pages_allocated":128,"pages_active":24,"extents_active":2,"active_bytes":262144,"pages_cache":32,"pages_free":72,"allocated_bytes":524288,"reclaimable_bytes":131072,"extent_allocations":5,"extent_releases":3,"extent_allocate_max_ms":2.5,"extent_release_max_ms":0.75,"extent_compactions":2,"pages_moved":9,"extent_compact_max_ms":1.25},"state":{"entries":2,"pinned":0,"in_use":2,"in_use_evictions":5,"bytes":128,"allocated_bytes":350224384,"active_lanes":1,"idle_gdn_cells":1,"idle_cached_cells":4,"idle_draft_rings":2,"idle_context_windows":3,"publications":0,"evictions":0,"checkpoint_entries":1,"checkpoint_bytes":64,"checkpoint_evictions":4,"checkpoint_retirements":3,"disk_hits":1,"disk_promotions":0,"disk_promotions_skipped":0,"disk_bytes":1,"offloads":1,"offload_failures":2,"invalidations":0},"disk":{"capacity_bytes":34359738368,"limit_bytes":8589934592,"used_bytes":4096,"file_bytes":24680,"volume_available_bytes":46170898432,"writes_gated":"no","write_budget_bytes":0,"writes_deferred_ms":2.5,"read_bytes":12345,"spilled_kv_read_bytes":0,"weights_read_bytes":0,"written_bytes":67890,"written_last_hour_bytes":16384,"written_last_day_bytes":65536,"kv_blocks":0,"kv_bytes":0,"kv_demotions":0,"kv_demotion_failures":0,"kv_demotions_refused":0,"kv_restores":3,"kv_restore_failures":0,"kv_pending_pages":0,"persistent":true,"kv_copies":64,"kv_copy_failures":0,"kv_rewrites":0,"kv_rewritten_bytes":0,"written_by":{"states":0,"kv_demotions":0,"kv_copies":0,"kv_window_parts":0},"off_reason":"1.3 GiB available on /System/Volumes/Data is too little beyond the 10.0 GiB it keeps free","damage":{"checksum_failures":0,"cut_copies":0},"quota_given_up":{"window_parts":0,"kv_copies":4,"state_copies":1,"states":3,"states_in_use":0},"taken_back":{"states":2,"kv_blocks":96,"bytes":4096,"left_behind":1},"write_behind":{"waiting":1,"durable":5,"unneeded":3,"refused":0}},"cache":{"probe_hashed_blocks":7,"hits":1,"cold_misses":2,"hit_rate":0.3333333333,"kv_hit_tokens":128,"kv_disk_hit_tokens":96,"lost_state_misses":0,"reused_tokens":64,"prompt_tokens":256,"reused_disk_tokens":32,"token_hit_rate":0.25,"deduplicated_kv_tokens":96,"replay_state_publications":0,"deduplicated_state_publications":2,"recycled_state_publications":1,"disk_state_publications":4,"state_captures":6,"capture_cuts":1,"replay_state_publication_failures":0,"lazy_junctions":1,"junction_materializations":1,"junction_materialization_failures":0,"checkpoint_publications":3,"checkpoint_publication_failures":1,"resource_suspensions":5,"priority_suspensions":2,"resource_resumptions":0,"resource_replay_tokens":1234,"reuse_ends":{"nothing_matched":2,"prefix_end":1,"kv_without_state":0,"disk_read_failed":0}},"draft_context":{"target_prefill_rows":10000,"prompt_end_rows":2048,"materialization_rows":31,"avoided_rows":7921,"restore_skipped":1,"resets":2},"verify_rows":"auto","model_timing":{"scope":"model_lifetime","prefill":{"last_gpu_ms":5250,"last_wall_ms":116921.479,"total_gpu_ms":500500,"total_wall_ms":700250},"decode":{"last_gpu_ms":72.5,"last_wall_ms":83,"total_gpu_ms":1125,"total_wall_ms":1500}},"constraint_masks":{"overlap_batches":5,"overlap_requests":8,"last_target_forward_gpu_ms":72.5,"total_target_forward_gpu_ms":250,"last_residual_wait_ms":1.5,"total_residual_wait_ms":12},"images":{"encodes":3,"embedding_reuses":4,"embedding_evictions":9,"arena_bytes":5,"cached_bytes":6,"state_held_bytes":7,"rows_bytes":8},"scheduler":{"queued":0,"waiting_resources":0,"waiting_prefix":3,"prefilling":0,"decoding":0,"waiting_mask":0,"terminal":0,"prefill_batches":4,"prefill_rows":4096,"decode_batches":4,"decode_batches_by_width":{"b1":1,"b2":1,"b3":1,"b4":1},"decode_gap_target_ms":500,"contended_prefill_ms":{"p50":262.144,"p95":524.288,"p99":524.288,"max":480,"total":1200,"samples":3},"prefill_units":6,"pass_commands":1,"abandoned_pass_commands":1,"bound_cuts":1,"index_page_conflicts":2,"replans":1},"active_requests":[],"requests":{"submitted":3,"completed":2,"cancelled":0,"timed_out":1,"failed":0},"metrics":{"ttft_ms":{"p50":0,"p95":0,"samples":0},"ttft_parts_ms":{"own_prefill":{"p50":524.288,"p95":1048.576,"p99":1048.576,"max":600,"total":900,"samples":2},"claim_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"decode":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"other_prefill":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"unit_wait":{"p50":0,"p95":0,"p99":0,"max":0,"total":0,"samples":0},"rest":{"p50":16.384,"p95":32.768,"p99":32.768,"max":20,"total":30,"samples":2}},"itl_ms":{"p50":0,"p95":0,"samples":0},"decode_gap_ms":{"p50":32.768,"p95":65.536,"p99":131.072,"max":96.5,"total":1240,"samples":31},"decode_gap_causes":{"prefill_unit":{"gaps":3,"ms":1950.5},"claim_wait":{"gaps":1,"ms":700},"ssd_read":{"gaps":0,"ms":0},"pool_release":{"gaps":0,"ms":0},"replan":{"gaps":0,"ms":0},"other":{"gaps":0,"ms":0},"prefill_ms":1500},"prefill_input_tokens":4096,"prefill_wall_ms":0,"prefill_tokens_per_second":0,"decode_output_tokens":32,"decode_wall_ms":10,"decode_cycle_ms":12.5,"decode_tokens_per_second":0,"drafted_tokens":28,"accepted_draft_tokens":20,"draft_acceptance_rate":0.7142857143,"capacity_failures":0,"metal_failures":0,"current_prefill_batch":{"valid":false,"width":0,"input_tokens":0,"output_tokens":0,"drafted_tokens":0,"accepted_draft_tokens":0,"wall_ms":0,"tokens_per_second":0},"current_decode_batch":{"valid":true,"width":3,"input_tokens":0,"output_tokens":4,"drafted_tokens":21,"accepted_draft_tokens":15,"wall_ms":1.5,"tokens_per_second":2666}},"warmup":{"prefill_2048":false,"prefill_row_classes":true,"decode_b1":true,"decode_b2":true,"decode_b3":true,"decode_b4":true,"composite_state_restore":false,"memory_limited_steps":["composite_state_restore"],"detail":"rows=2048"},"metal":{"healthy":false,"failure_reason":"command buffer \"decode\" failed:\n\tGPU timeout","pipelines_created_while_serving":2}}}
+diff --git a/dev/tools/check_architecture.py b/dev/tools/check_architecture.py
+index 906f2441f..e4e3ed9f0 100644
+--- a/dev/tools/check_architecture.py
++++ b/dev/tools/check_architecture.py
+@@ -411,8 +411,12 @@
+ # model's inspection applies (model::withLoopAdapter). 35,206 adds 5 for a
+ # lane free to run, which keeps no retry time (Engine::tick). 35,212 adds 6 for
+ # a lane's window-part read that has not started when a failed read poisons
+-# its block, which fails with it (Cache::pollTierTransfers).
+-ENGINE_LINE_BUDGET = 35_212
++# its block, which fails with it (Cache::pollTierTransfers). 35,223 adds 11
++# for a streamed table's warm pass: the file cache's room for the table, its
++# log line and its progress in /status (SparseRowStoreOptions::warmBytes).
++# 35,226 adds 3 for what /status reports of the table afterwards: its bytes
++# in memory and the times and bytes the store read dropped pages again.
++ENGINE_LINE_BUDGET = 35_226
+ C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
+ HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
+ C_LIKE_COMMENT = re.compile(
+diff --git a/docs/server.md b/docs/server.md
+index 095f17e14..18744751a 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -556,6 +556,33 @@ excess vector capacity, job metadata, allocator overhead and reader stacks are
+ additional, and oversized stages grow their scratch. Other models ignore a
+ size with a warning.
+ 
++A row is read as the aligned 4 KiB blocks it lies in, a direct read that
++leaves nothing in the file cache. Where the Mac's memory, less the engine's
++budget (`--max-memory`) and the spare memory other applications keep, holds
++the table, the engine also reads the table once into the file cache while it
++starts, and is ready once that pass ended: about 6.5 s more for
++Qwen4-35B-A3B's 11.5 GB IQ4_NL table and 12 s more for its 21.8 GB Q8_0
++table from a TB5 NVMe on an M5 Max. A request served during the pass would
++decode at about half its speed, which is why the engine waits; from a drive
++so slow that the pass takes more than a minute, the engine is ready after
++that minute and reads the rest as it reads dropped pages (below). Afterwards
++the table's rows read from memory, and a Qwen4-35B-A3B decode cycle's PLE
++stage takes 0.2 ms rather than 1.1-1.4 ms. The pages are the system's file
++cache, outside the engine's memory: macOS drops them when another process
++needs memory. The engine maps the pages it read, which macOS drops after
++unmapped ones, looks every 10 s whether the table is still in memory, and
++reads the dropped pages again unless the system reports memory pressure: at
++the drive's speed while no request runs, and 2 MiB after each decode step's
++table stage while requests run, about 140 MiB a second beside one stream,
++since a stage that reads behind a longer read takes several times as long. A
++table dropped again soon after waits longer each time.
++`/status` reports this under `streamed_table`: the pass (`warm_bytes`,
++`warmed_bytes`, `warm_ms`), the table's bytes in memory at the last check
++(`warm_resident_bytes`), and the times and bytes read again (`rewarms`,
++`rewarmed_bytes`). Only `--ple-memory off`, which loads the table into the
++engine's own memory and counts it in the budget, keeps every row in memory
++whatever else the Mac runs.
++
+ - A step's rows are staged before its PLE layer gathers them: the CPU copies
+   each distinct row the step reads once into a small Shared buffer of the
+   step's scratch, from the cache or, for the rows it lacks, with uncached
+diff --git a/runtime/engine/RuntimeResources.mm b/runtime/engine/RuntimeResources.mm
+index dd7d58755..9da5eed30 100644
+--- a/runtime/engine/RuntimeResources.mm
++++ b/runtime/engine/RuntimeResources.mm
+@@ -393,6 +393,9 @@ void reportStreamedStores(const model::LoadedModel &loaded, const model::Streama
+                 ? ", the most --ple-memory auto takes: the rows of every id a 128K-token prompt stages"
+                 : automatic(table, "--ple-memory", "the floors and the KV kept resident"),
+             "; ", model::kSsdReaders, " readers.");
++    if (stats.warmBytes)
++      logLine("Table ", stats.table, ": its ", stats.warmBytes / kMiB,
++              " MiB are read into the file cache before the engine is ready, so that its rows read from memory.");
+   } else if (streamable.tableBytes && table.mode == StreamedSetting::Mode::Auto) {
+     logLine("The PLE table loads with the weights: memory holds its ", streamable.tableBytes / kMiB,
+             " MiB (--ple-memory auto).");
+@@ -938,10 +941,15 @@ throw RuntimeResourcesError(
+           std::string("model allocated-size plan is invalid: ") + error.what());
+     }
+   };
++  // The file cache's room for a streamed table, which a table it holds is
++  // read into: memory less the budget and others' spare (warmBytes).
++  const uint64_t keptBytes = hardBudgetBytes + EngineMemoryPolicy::hostSpareReserveBytes(device.physicalMemoryBytes);
++  const uint64_t tableWarmBytes = device.physicalMemoryBytes > keptBytes ? device.physicalMemoryBytes - keptBytes : 0;
+   // The stores the plan gives the parts: the routed experts' store at its
+   // cap, which starts at its floor.
+   const auto storesOf = [&](const StreamedMemoryPlan &plan) {
+     return model::ModelLoadOptions{.streamedTableBytes = plan.tableBytes,
++                                   .streamedTableWarmBytes = plan.tableBytes ? tableWarmBytes : 0,
+                                    .expertMemoryBytes = plan.expertBytes,
+                                    .expertFloorBytes = plan.expertFloorBytes,
+                                    .expertFloorShare = plan.expertFloorShare,
+diff --git a/runtime/engine/Status.cpp b/runtime/engine/Status.cpp
+index 576c2201e..e88fcfc88 100644
+--- a/runtime/engine/Status.cpp
++++ b/runtime/engine/Status.cpp
+@@ -163,7 +163,13 @@ void writeStreamedTable(json::Writer &w, const std::optional<model::SparseRowSta
+         .field("prefetch_read_rows", table->prefetchReadRows)
+         .field("prefetch_dropped_rows", table->prefetchDroppedRows)
+         .field("poisoned", table->poisoned)
+-        .field("failure", table->failure);
++        .field("failure", table->failure)
++        .field("warm_bytes", table->warmBytes)
++        .field("warmed_bytes", table->warmedBytes)
++        .field("warm_ms", double(table->warmNanoseconds) / 1e6)
++        .field("warm_resident_bytes", table->warmResidentBytes)
++        .field("rewarms", table->rewarms)
++        .field("rewarmed_bytes", table->rewarmedBytes);
+   });
+ }
+ 
+diff --git a/runtime/model/ModelFactory.cpp b/runtime/model/ModelFactory.cpp
+index e64f86862..5bfee28d1 100644
+--- a/runtime/model/ModelFactory.cpp
++++ b/runtime/model/ModelFactory.cpp
+@@ -109,6 +109,7 @@ TargetWeights loadTarget(metal::MetalBackend &backend, WeightImages &images, con
+         // step stages and prefetches from the family.
+         SparseRowStoreOptions table = streamedTableRows(layout);
+         table.cacheBytes = options.streamedTableBytes;
++        table.warmBytes = options.streamedTableWarmBytes;
+         table.readers = options.readers;
+         switch (descriptor.targetSource) {
+         case TargetSource::Safetensors: {
+diff --git a/runtime/model/ModelFactory.hpp b/runtime/model/ModelFactory.hpp
+index eb7869ca5..1e481ccdf 100644
+--- a/runtime/model/ModelFactory.hpp
++++ b/runtime/model/ModelFactory.hpp
+@@ -47,9 +47,12 @@ using TargetWeights =
+ // ExpertStoreOptions, --expert-memory). Other models load as without them.
+ // Streamed weights read on `readers`, the engine's one pool of SSD readers,
+ // which KV reads share. The target's 16-bit projections load as `weights`
+-// says (gguf::float16Planes, --weights).
++// says (gguf::float16Planes, --weights). A streamed table no larger than
++// streamedTableWarmBytes, the room the file cache has for it, is read once
++// into the file cache in the background (SparseRowStoreOptions::warmBytes).
+ struct ModelLoadOptions final {
+   uint64_t streamedTableBytes = 0;
++  uint64_t streamedTableWarmBytes = 0;
+   uint64_t expertMemoryBytes = 0;
+   uint64_t expertFloorBytes = 0;
+   double expertFloorShare = kExpertFloorShare;
+diff --git a/runtime/model/SparseRowStore.cpp b/runtime/model/SparseRowStore.cpp
+index c5288df36..ddee6ca8c 100644
+--- a/runtime/model/SparseRowStore.cpp
++++ b/runtime/model/SparseRowStore.cpp
+@@ -7,14 +7,26 @@
+ #include <atomic>
+ #include <bit>
+ #include <chrono>
++#include <condition_variable>
++#include <cstdlib>
+ #include <cstring>
+ #include <exception>
+ #include <limits>
++#include <memory>
+ #include <mutex>
++#include <new>
++#include <random>
++#include <thread>
+ #include <unordered_set>
+ #include <utility>
+ #include <vector>
+ 
++#include <fcntl.h>
++#include <pthread.h>
++#include <sys/mman.h>
++#include <sys/qos.h>
++#include <sys/stat.h>
++#include <sys/sysctl.h>
+ #include <unistd.h>
+ 
+ namespace splash::model {
+@@ -40,15 +52,138 @@ constexpr uint32_t kNoSlot = std::numeric_limits<uint32_t>::max();
+ // Reads the source a table's metadata was parsed from, as it was opened
+ // (WeightSource): a new file at its path changes nothing, and a write to it
+ // is a change.
++//
++// The source reads uncached (its descriptor has F_NOCACHE). A row read at its
++// own offset and length is not block-aligned, and macOS serves such a read
++// through the file cache all the same: where the row's page is not resident
++// it reads the whole 16 KiB page from the drive, and keeps none of it. So a
++// row is read as the aligned blocks it lies in, into an aligned buffer of the
++// reading thread, which is a true direct read of one or two blocks, and is
++// copied out. On a TB5 NVMe (M5 Max) a cold row's read takes about 0.3 ms
++// so, against 0.6-0.8 ms unaligned; a resident page is copied as before.
+ class SourceRowReader final : public RowReader {
+ public:
+   explicit SourceRowReader(std::shared_ptr<const WeightSource> source) : source_(std::move(source)) {}
+-  void read(uint64_t offset, std::span<uint8_t> bytes) override { source_->readFile(offset, bytes); }
++  ~SourceRowReader() override {
++    if (map_) munmap(map_, source_->bytes());
++    if (warmFile_ >= 0) close(warmFile_);
++  }
++  void read(uint64_t offset, std::span<uint8_t> bytes) override {
++    const uint64_t first = offset / kBlockBytes * kBlockBytes;
++    const uint64_t end = std::min((offset + bytes.size() + kBlockBytes - 1) / kBlockBytes * kBlockBytes,
++                                  source_->bytes());
++    if (end < offset + bytes.size() || end - first > kBufferBytes) return source_->readFile(offset, bytes);
++    thread_local const std::unique_ptr<uint8_t, decltype(&std::free)> buffer(alignedBuffer(), &std::free);
++    source_->readFile(first, {buffer.get(), end - first});
++    std::memcpy(bytes.data(), buffer.get() + (offset - first), bytes.size());
++  }
+   void checkUnchanged() override { source_->checkUnchanged(); }
+   [[nodiscard]] uint64_t size() const override { return source_->bytes(); }
++  // Reads through a descriptor of its own without F_NOCACHE, opened once by
++  // the source's path and held to the file the source opened, and maps what
++  // it read.
++  bool warm(uint64_t offset, uint64_t bytes) override {
++    if (!openWarm()) return false;
++    while (bytes) {
++      const ssize_t count = pread(warmFile_, warmBuffer_.get(), size_t(std::min(bytes, kWarmBufferBytes)),
++                                  off_t(offset));
++      if (count <= 0) return false;
++      hold(offset, uint64_t(count));
++      offset += uint64_t(count);
++      bytes -= uint64_t(count);
++    }
++    return true;
++  }
++  [[nodiscard]] std::optional<bool> resident(uint64_t offset) override {
++    if (!openWarm() || !map_) return std::nullopt;
++    char state = 0;
++    if (mincore(map_ + offset / page_ * page_, 1, &state)) return std::nullopt;
++    return (state & MINCORE_INCORE) != 0;
++  }
++  uint64_t warmMissing(uint64_t offset, uint64_t bytes, const std::function<uint64_t()> &room) override {
++    if (!openWarm() || !map_) return 0;
++    // The states of a window's pages at a time, and of them each run of
++    // missing pages, no longer than `room` gives it or a read of the pass.
++    constexpr uint64_t kWindowPages = uint64_t{1} << 16;
++    const std::unique_ptr<char[]> states = std::make_unique_for_overwrite<char[]>(kWindowPages);
++    const uint64_t firstPage = offset / page_, endPage = (offset + bytes + page_ - 1) / page_;
++    uint64_t read = 0;
++    for (uint64_t window = firstPage; window < endPage; window += kWindowPages) {
++      const uint64_t pages = std::min(kWindowPages, endPage - window);
++      const uint64_t windowBytes = std::min(pages * page_, source_->bytes() - window * page_);
++      if (mincore(map_ + window * page_, windowBytes, states.get())) return read;
++      for (uint64_t page = 0; page < pages;) {
++        if (states[page] & MINCORE_INCORE) {
++          ++page;
++          continue;
++        }
++        const uint64_t most = std::min(room(), kWarmBufferBytes);
++        if (!most) return read;
++        uint64_t end = page + 1;
++        while (end < pages && !(states[end] & MINCORE_INCORE) && (end - page + 1) * page_ <= most) ++end;
++        const uint64_t from = std::max(offset, (window + page) * page_);
++        const uint64_t to = std::min(offset + bytes, (window + end) * page_);
++        if (!warm(from, to - from)) return read;
++        read += to - from;
++        page = end;
++      }
++    }
++    return read;
++  }
+ 
+ private:
++  static constexpr uint64_t kWarmBufferBytes = uint64_t{8} << 20;
++  // The block a direct read takes, and the most bytes a row's blocks span.
++  static constexpr uint64_t kBlockBytes = 4096;
++  static constexpr uint64_t kBufferBytes = kSparseRowMaximumBytes + 2 * kBlockBytes;
++
++  static uint8_t *alignedBuffer() {
++    void *memory = nullptr;
++    if (posix_memalign(&memory, 16384, kBufferBytes)) throw std::bad_alloc();
++    return static_cast<uint8_t *>(memory);
++  }
++
++  // The warming descriptor and a read-only mapping of the file, both made on
++  // the first use: false where the file at the source's path is no longer the
++  // one the source opened. Without the mapping (mmap failed) the pass still
++  // reads the table into the file cache; the store then cannot tell which
++  // pages left it.
++  bool openWarm() {
++    if (warmFailed_ || warmFile_ >= 0) return !warmFailed_;
++    warmFile_ = open(source_->path().c_str(), O_RDONLY | O_CLOEXEC);
++    struct stat state{};
++    const std::array<int64_t, 5> identity = source_->identity();
++    if (warmFile_ < 0 || fstat(warmFile_, &state) || int64_t(state.st_dev) != identity[0] ||
++        int64_t(state.st_ino) != identity[1]) {
++      if (warmFile_ >= 0) close(warmFile_);
++      warmFile_ = -1;
++      warmFailed_ = true;
++      return false;
++    }
++    warmBuffer_ = std::make_unique_for_overwrite<uint8_t[]>(kWarmBufferBytes);
++    void *const map = mmap(nullptr, source_->bytes(), PROT_READ, MAP_SHARED, warmFile_, 0);
++    if (map != MAP_FAILED) map_ = static_cast<uint8_t *>(map);
++    return true;
++  }
++  // Maps the pages that hold [offset, offset + bytes), which a read just
++  // brought into the file cache, into the process, without reading through
++  // the mapping: mlock enters them and munlock leaves them mapped and free to
++  // be dropped. A page that cannot be read fails the mlock with an error; an
++  // access of the mapping would end the process with SIGBUS instead. A failed
++  // mlock (a lock limit) leaves the pages in the file cache as the read did.
++  void hold(uint64_t offset, uint64_t bytes) {
++    if (!map_) return;
++    const uint64_t first = offset / page_ * page_;
++    const uint64_t span = std::min(offset + bytes, source_->bytes()) - first;
++    if (!mlock(map_ + first, span)) munlock(map_ + first, span);
++  }
++
+   std::shared_ptr<const WeightSource> source_;
++  int warmFile_ = -1;
++  bool warmFailed_ = false;
++  std::unique_ptr<uint8_t[]> warmBuffer_;
++  uint8_t *map_ = nullptr;
++  const uint64_t page_ = uint64_t(sysconf(_SC_PAGESIZE));
+ };
+ 
+ uint64_t nanosecondsSince(Clock::time_point start) {
+@@ -187,6 +322,27 @@ struct SparseRowStore::Impl {
+   std::atomic<uint64_t> prefetchRequested{0}, prefetchRead{0}, prefetchDropped{0};
+   LatencyHistogram readLatency;
+ 
++  // The warm pass and the checks after it (SparseRowStoreOptions::warmBytes):
++  // their thread, which the store's end stops, the pass's progress, and what
++  // the checks found and read again. warmMutex guards warmEnded and the
++  // thread's waits.
++  std::thread warmThread;
++  std::atomic<bool> warmStop{false};
++  // Set once commit() waited warmWait for the pass: its reads then keep
++  // clear of the steps' stages, as the re-reads do (warmRoom).
++  std::atomic<bool> warmYields{false};
++  std::mutex warmMutex;
++  std::condition_variable warmChanged;
++  bool warmEnded = false;
++  uint64_t warmBytes = 0;
++  std::atomic<uint64_t> warmed{0}, warmNanoseconds{0};
++  std::atomic<uint64_t> warmResident{0}, rewarms{0}, rewarmedBytes{0};
++  // When the last stage began and how many ended, which the warming
++  // thread's reads keep clear of (warmRoom), and the count at its last read
++  // between stages.
++  std::atomic<uint64_t> stageBegan{0}, stagesEnded{0};
++  uint64_t warmPaced = 0;
++
+   Impl(SparseRowTable table, std::unique_ptr<RowReader> reader, SparseRowStoreOptions options)
+       : table(std::move(table)), reader(std::move(reader)), options(std::move(options)) {}
+ 
+@@ -207,6 +363,121 @@ struct SparseRowStore::Impl {
+     buckets = std::make_unique<uint32_t[]>(bucketCount);
+   }
+ 
++  // Reads the table once into the file cache on a thread of its own, in
++  // chunks, until it ends, the reader cannot, or the store goes; commit()
++  // waits for it. It runs at the QoS of a step's reads, at which it reads
++  // about 1.7 GiB a second from a TB5 NVMe on an M5 Max: 6.5 s for Qwen4's
++  // IQ4_NL table and 11.5 s for its Q8_0 one. At utility QoS the system
++  // holds it to a few MiB a second whenever anything else reads. A request
++  // served during the pass would decode at half its speed, its rows waiting
++  // behind the pass's reads, which is why the engine is not ready before it
++  // ended; on a drive so slow that commit() stopped waiting (warmWait), the
++  // rest of the pass reads between the steps' stages (warmRoom). A table the
++  // pass read whole is then kept (keepWarm).
++  void startWarm() {
++    const uint64_t bytes = table.rows * table.rowBytes;
++    if (!options.warmBytes || bytes > options.warmBytes) return;
++    warmBytes = bytes;
++    warmThread = std::thread([this, bytes] {
++      pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++      const auto started = Clock::now();
++      uint64_t at = 0;
++      while (at < bytes && !warmStop.load(std::memory_order_relaxed)) {
++        const uint64_t room = warmYields.load(std::memory_order_relaxed) ? warmRoom() : kWarmChunkBytes;
++        const uint64_t count = std::min(room, bytes - at);
++        if (!count || !reader->warm(table.offset + at, count)) break;
++        at += count;
++        warmed.fetch_add(count, std::memory_order_relaxed);
++        warmNanoseconds.store(nanosecondsSince(started), std::memory_order_relaxed);
++      }
++      if (at >= bytes) warmResident.store(bytes, std::memory_order_relaxed);
++      {
++        const std::lock_guard lock(warmMutex);
++        warmEnded = true;
++      }
++      warmChanged.notify_all();
++      if (at >= bytes) keepWarm(bytes);
++    });
++  }
++
++  // Waits on the warming thread; true once the store goes.
++  [[nodiscard]] bool warmWait(std::chrono::milliseconds time) {
++    std::unique_lock lock(warmMutex);
++    return warmChanged.wait_until(lock, Clock::now() + time,
++                                  [this] { return warmStop.load(std::memory_order_relaxed); });
++  }
++
++  // Keeps a warmed table in memory. The system drops file-cache pages when
++  // another process needs memory, mapped ones last: on a 128 GB M5 Max with
++  // other model servers starting, a table only the cache held was gone
++  // within minutes of each start, a mapped one after some of them. So every
++  // warmCheck the store asks whether kWarmSamples pages of the table, chosen
++  // at random, are in memory, and reads the missing ones again once one is
++  // not. A re-read keeps clear of the steps' stages (warmRoom) and waits
++  // while the system reports memory pressure. A table dropped again
++  // soon after a re-read is one the Mac has no room for: each re-read then
++  // waits twice as many checks as the last, up to kWarmRestChecks, and a
++  // table that stayed in memory that long starts over.
++  void keepWarm(uint64_t bytes) {
++    constexpr uint32_t kWarmSamples = 512, kWarmRestChecks = 32;
++    std::mt19937_64 random(table.rows);
++    std::uniform_int_distribution<uint64_t> sampleAt(0, bytes - 1);
++    uint32_t rest = 0, checks = 0; // checks a re-read waits after the last one, and checks since it
++    while (!warmWait(options.warmCheck)) {
++      uint32_t in = 0;
++      for (uint32_t sample = 0; sample < kWarmSamples; ++sample) {
++        const std::optional<bool> resident = reader->resident(table.offset + sampleAt(random));
++        if (!resident) return;
++        in += *resident;
++      }
++      checks = std::min(checks + 1, kWarmRestChecks + 1);
++      if (in == kWarmSamples) {
++        warmResident.store(bytes, std::memory_order_relaxed);
++        if (checks > kWarmRestChecks) rest = 0;
++        continue;
++      }
++      warmResident.store(bytes / kWarmSamples * in, std::memory_order_relaxed);
++      if (checks <= rest || memoryPressed()) continue;
++      const uint64_t read = reader->warmMissing(table.offset, bytes, [this] { return warmRoom(); });
++      rewarms.fetch_add(1, std::memory_order_relaxed);
++      rewarmedBytes.fetch_add(read, std::memory_order_relaxed);
++      rest = std::clamp<uint32_t>(rest * 2, 1, kWarmRestChecks);
++      checks = 0;
++    }
++  }
++  // The bytes the warming thread may read next, once it may; 0 once the
++  // store goes. A stage whose rows wait behind such a read takes several
++  // times as long: on an M5 Max a Qwen4 decode stage of cold rows took
++  // 1.2 ms alone and 1.9-3.3 ms beside a pass, however short its reads. So
++  // with no step running (no stage in the last kWarmQuietNanoseconds) it
++  // reads a chunk of the pass, and while steps run one short read after each
++  // stage's end, when the next stage is a step's GPU time away: about
++  // 140 MiB a second beside a decode stream.
++  static constexpr uint64_t kWarmChunkBytes = uint64_t{8} << 20;
++  static constexpr uint64_t kWarmPacedBytes = uint64_t{2} << 20;
++  static constexpr uint64_t kWarmQuietNanoseconds = 250'000'000;
++  [[nodiscard]] uint64_t warmRoom() {
++    while (!warmStop.load(std::memory_order_relaxed)) {
++      if (const std::unique_lock stage(stageMutex, std::try_to_lock); stage) {
++        if (uint64_t(Clock::now().time_since_epoch().count()) - stageBegan.load(std::memory_order_relaxed) >=
++            kWarmQuietNanoseconds)
++          return kWarmChunkBytes;
++        if (const uint64_t ended = stagesEnded.load(std::memory_order_relaxed); ended != warmPaced) {
++          warmPaced = ended;
++          return kWarmPacedBytes;
++        }
++      }
++      if (warmWait(std::chrono::milliseconds(1))) break;
++    }
++    return 0;
++  }
++  // Whether the system reports memory pressure (kern.memorystatus_vm_pressure_level above normal, 1).
++  [[nodiscard]] static bool memoryPressed() {
++    int level = 1;
++    size_t size = sizeof level;
++    return !sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nullptr, 0) && level > 1;
++  }
++
+   // Cache operations, under cacheMutex.
+   [[nodiscard]] uint32_t find(uint32_t id) const noexcept {
+     for (uint64_t b = bucketOf(id);; b = (b + 1) & bucketMask) {
+@@ -344,9 +615,16 @@ SparseRowStore::SparseRowStore(SparseRowTable table, std::unique_ptr<RowReader>
+   const uint64_t cacheBytes = options.cacheBytes;
+   impl_ = std::make_unique<Impl>(std::move(table), std::move(reader), std::move(options));
+   impl_->allocate(cacheBytes);
++  impl_->startWarm();
+ }
+ 
+ SparseRowStore::~SparseRowStore() {
++  {
++    const std::lock_guard lock(impl_->warmMutex);
++    impl_->warmStop.store(true, std::memory_order_relaxed);
++  }
++  impl_->warmChanged.notify_all();
++  if (impl_->warmThread.joinable()) impl_->warmThread.join();
+   // A prefetch's rows enter the cache, which goes with the store.
+   for (const std::shared_ptr<Impl::Prefetch> &prefetch : impl_->inFlight())
+     impl_->options.readers->stop(*prefetch->batch);
+@@ -361,18 +639,26 @@ uint64_t SparseRowStore::committedBytes() const noexcept {
+ 
+ void SparseRowStore::commit() {
+   Impl &s = *impl_;
+-  const std::lock_guard lock(s.cacheMutex);
+-  const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+-  // A byte of each page the array spans, read and written back: the write
+-  // gives a page that only a read mapped memory of its own.
+-  const auto touch = [page](void *array, uint64_t bytes) {
+-    auto *const values = static_cast<volatile uint8_t *>(array);
+-    for (uint64_t at = 0; at < bytes; at += page) values[at] = values[at];
+-    if (bytes) values[bytes - 1] = values[bytes - 1];
+-  };
+-  touch(s.rows.get(), s.capacity * s.table.rowBytes);
+-  for (uint32_t *array : {s.ids.get(), s.previous.get(), s.next.get()}) touch(array, s.capacity * sizeof(uint32_t));
+-  touch(s.buckets.get(), (s.bucketMask + 1) * sizeof(uint32_t));
++  {
++    const std::lock_guard lock(s.cacheMutex);
++    const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
++    // A byte of each page the array spans, read and written back: the write
++    // gives a page that only a read mapped memory of its own.
++    const auto touch = [page](void *array, uint64_t bytes) {
++      auto *const values = static_cast<volatile uint8_t *>(array);
++      for (uint64_t at = 0; at < bytes; at += page) values[at] = values[at];
++      if (bytes) values[bytes - 1] = values[bytes - 1];
++    };
++    touch(s.rows.get(), s.capacity * s.table.rowBytes);
++    for (uint32_t *array : {s.ids.get(), s.previous.get(), s.next.get()}) touch(array, s.capacity * sizeof(uint32_t));
++    touch(s.buckets.get(), (s.bucketMask + 1) * sizeof(uint32_t));
++  }
++  // The warm pass, where there is one, ends first, unless it takes longer
++  // than warmWait (Impl::startWarm).
++  if (!s.warmThread.joinable()) return;
++  std::unique_lock lock(s.warmMutex);
++  if (!s.warmChanged.wait_until(lock, Clock::now() + s.options.warmWait, [&s] { return s.warmEnded; }))
++    s.warmYields.store(true, std::memory_order_relaxed);
+ }
+ 
+ SparseRowStageResult SparseRowStore::stage(std::span<const uint32_t> ids, std::span<uint8_t> rows,
+@@ -380,6 +666,11 @@ SparseRowStageResult SparseRowStore::stage(std::span<const uint32_t> ids, std::s
+   Impl &s = *impl_;
+   const std::lock_guard stageLock(s.stageMutex);
+   const auto started = Clock::now();
++  s.stageBegan.store(uint64_t(started.time_since_epoch().count()), std::memory_order_relaxed);
++  const struct Ended final {
++    std::atomic<uint64_t> &stages;
++    ~Ended() { stages.fetch_add(1, std::memory_order_relaxed); }
++  } ended{s.stagesEnded};
+   const uint32_t rowBytes = s.table.rowBytes;
+   if (slots.size() < ids.size() || rows.size() / rowBytes < ids.size())
+     throw std::invalid_argument("staging of " + s.table.name + " is smaller than its rows");
+@@ -527,6 +818,12 @@ SparseRowStats SparseRowStore::stats() const {
+     const std::lock_guard lock(s.failureMutex);
+     result.failure = s.failure;
+   }
++  result.warmBytes = s.warmBytes;
++  result.warmedBytes = s.warmed.load(std::memory_order_relaxed);
++  result.warmNanoseconds = s.warmNanoseconds.load(std::memory_order_relaxed);
++  result.warmResidentBytes = s.warmResident.load(std::memory_order_relaxed);
++  result.rewarms = s.rewarms.load(std::memory_order_relaxed);
++  result.rewarmedBytes = s.rewarmedBytes.load(std::memory_order_relaxed);
+   return result;
+ }
+ 
+diff --git a/runtime/model/SparseRowStore.hpp b/runtime/model/SparseRowStore.hpp
+index 66dc5fff8..d4fbff60b 100644
+--- a/runtime/model/SparseRowStore.hpp
++++ b/runtime/model/SparseRowStore.hpp
+@@ -29,8 +29,11 @@
+ #include "model/LatencyHistogram.hpp"
+ #include "model/SsdReaders.hpp"
+ 
++#include <chrono>
+ #include <cstdint>
++#include <functional>
+ #include <memory>
++#include <optional>
+ #include <span>
+ #include <stdexcept>
+ #include <string>
+@@ -70,6 +73,34 @@ class RowReader {
+   virtual void checkUnchanged() = 0;
+   // The file's size when it was opened.
+   [[nodiscard]] virtual uint64_t size() const = 0;
++  // Reads the file's bytes [offset, offset + bytes) once through the
++  // system's file cache and maps their pages, so that later reads of them
++  // are served from memory for as long as the system keeps the pages: it
++  // drops the pages a process maps after those only its cache holds. False
++  // where the reader cannot (it has no file, or the file at its path is no
++  // longer the one it opened): the store's warm pass then stops. Called from
++  // the store's warming thread, as the two below are.
++  virtual bool warm(uint64_t offset, uint64_t bytes) {
++    static_cast<void>(offset);
++    static_cast<void>(bytes);
++    return false;
++  }
++  // Whether the page of the file that holds `offset` is in memory, or
++  // nothing where the reader cannot tell.
++  [[nodiscard]] virtual std::optional<bool> resident(uint64_t offset) {
++    static_cast<void>(offset);
++    return std::nullopt;
++  }
++  // Warms again the pages of [offset, offset + bytes) that are not in
++  // memory, a run of them at a time, each of at most the bytes `room`
++  // returned for it, once it returned; it ends once `room` returns 0.
++  // Returns the bytes it read.
++  virtual uint64_t warmMissing(uint64_t offset, uint64_t bytes, const std::function<uint64_t()> &room) {
++    static_cast<void>(offset);
++    static_cast<void>(bytes);
++    static_cast<void>(room);
++    return 0;
++  }
+ };
+ 
+ // A reader of the source the table's metadata was parsed from, uncached, as
+@@ -91,6 +122,21 @@ struct SparseRowStoreOptions final {
+   // The ids of a stage whose scratch the working memory holds; a larger
+   // stage grows its scratch past that.
+   uint32_t stageRows = 0;
++  // The room the system's file cache has for the table beside the engine's
++  // memory. A table no larger is read once into the file cache after the
++  // store is made (RowReader::warm), so that its rows read from memory
++  // rather than the drive: on an M5 Max a cold Qwen4 PLE stage takes
++  // 1.1-1.4 ms a decode cycle, a resident one 0.2 ms. commit() returns once
++  // the pass ended (warmWait). The pages are the system's: outside the
++  // engine's memory, dropped when another process needs them. The store
++  // then reads them again (warmCheck). 0 never warms.
++  uint64_t warmBytes = 0;
++  // The longest commit() waits for the warm pass: 1.7 GiB a second from a
++  // TB5 NVMe, minutes from a slow drive. A pass still running then reads
++  // on between the steps' stages.
++  std::chrono::milliseconds warmWait{60'000};
++  // How often the store looks whether a warmed table is still in memory.
++  std::chrono::milliseconds warmCheck{10'000};
+ };
+ 
+ // What a stage or prefetch was for, which its statistics are kept by.
+@@ -132,6 +178,17 @@ struct SparseRowStats final {
+   LatencyStats read; // one row's read, any thread
+   bool poisoned = false;
+   std::string failure;
++  // The warm pass (SparseRowStoreOptions::warmBytes): the bytes it reads (0
++  // without one), has read so far, and its time. After it, the table's bytes
++  // in memory as the last check found them (from a sample of its pages, so
++  // an estimate while some are missing), and the times and bytes the store
++  // read pages again that the system had dropped.
++  uint64_t warmBytes = 0;
++  uint64_t warmedBytes = 0;
++  uint64_t warmNanoseconds = 0;
++  uint64_t warmResidentBytes = 0;
++  uint64_t rewarms = 0;
++  uint64_t rewarmedBytes = 0;
+ };
+ 
+ class SparseRowStore final {
+@@ -149,11 +206,13 @@ class SparseRowStore final {
+   // job/queue metadata, allocator overhead or reader thread stacks.
+   [[nodiscard]] static uint64_t workingBytes(uint32_t rowBytes, uint32_t prefetchRows, uint32_t stageRows) noexcept;
+ 
+-  // Allocates the cache now. Throws std::invalid_argument when the table is
+-  // invalid, ends past the reader's file, the options name no readers, or no
+-  // row fits in options.cacheBytes beside the working memory.
++  // Allocates the cache now, and starts the warm pass where
++  // options.warmBytes holds the table. Throws std::invalid_argument when the
++  // table is invalid, ends past the reader's file, the options name no
++  // readers, or no row fits in options.cacheBytes beside the working memory.
+   SparseRowStore(SparseRowTable table, std::unique_ptr<RowReader> reader, SparseRowStoreOptions options);
+-  // Stops its prefetches; a read in progress finishes first.
++  // Stops its prefetches, its warm pass and the checks after it; a read in
++  // progress finishes first.
+   ~SparseRowStore();
+   SparseRowStore(const SparseRowStore &) = delete;
+   SparseRowStore &operator=(const SparseRowStore &) = delete;
+@@ -167,8 +226,11 @@ class SparseRowStore final {
+   // back as it is: until then a page takes memory only once a row is cached
+   // in it, so that host memory measured meanwhile counts room the cache
+   // takes later. The working memory of stages and prefetches is not
+-  // committed, as they allocate it while they run. The engine commits the
+-  // store of the model it serves once, before it serves (RuntimeResources).
++  // committed, as they allocate it while they run. It then waits for the
++  // warm pass to end, so that the first request already reads the table
++  // from memory, though no longer than options.warmWait. The engine commits
++  // the store of the model it serves once, before it warms up and serves
++  // (RuntimeResources).
+   void commit();
+ 
+   // Stages the rows of `ids` (any order, repeats allowed): row u of `rows`

@@ -1,0 +1,41 @@
+[
+  {
+    "exit": 0,
+    "expected": "CITRUS734",
+    "exact": true,
+    "contains": true,
+    "seconds_including_cli_startup": 59.73,
+    "prefill": [
+      "54806.45 ms /  4554 tokens (   12.03 ms per token,    83.09 tokens per second)"
+    ],
+    "decode": [
+      "2799.71 ms /    43 tokens (   66.66 ms per token,    15.00 tokens per second)"
+    ]
+  },
+  {
+    "exit": 0,
+    "expected": "CITRUS735",
+    "exact": true,
+    "contains": true,
+    "seconds_including_cli_startup": 3.05,
+    "prefill": [
+      "224.02 ms /     4 tokens (   56.01 ms per token,    17.86 tokens per second)"
+    ],
+    "decode": [
+      "1320.59 ms /    36 tokens (   37.73 ms per token,    26.50 tokens per second)"
+    ]
+  },
+  {
+    "exit": 0,
+    "expected": "CITRUS736",
+    "exact": true,
+    "contains": true,
+    "seconds_including_cli_startup": 3.35,
+    "prefill": [
+      "149.25 ms /     4 tokens (   37.31 ms per token,    26.80 tokens per second)"
+    ],
+    "decode": [
+      "2012.57 ms /    32 tokens (   64.92 ms per token,    15.40 tokens per second)"
+    ]
+  }
+]

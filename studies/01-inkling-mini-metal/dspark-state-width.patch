@@ -1,0 +1,65 @@
+diff --git a/common/common.cpp b/common/common.cpp
+index b009d46..ebe8081 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -1427,8 +1427,12 @@ std::vector<llama_adapter_lora_ptr> & common_init_result::lora() {
+ }
+ 
+ // only for warmup and probe decodes, fill zeros as dummy input
+-static void common_batch_set_zero_state(common_batch & batch, const llama_model * model, std::vector<float> & zeros) {
+-    zeros.assign(llama_model_n_embd_out(model), 0.0f);
++static void common_batch_set_zero_state(common_batch & batch, std::vector<float> & zeros) {
++    const size_t width = llama_batch_ext_state_width(batch.batch.get());
++    if (width == 0) {
++        return;
++    }
++    zeros.assign(width, 0.0f);
+     for (int32_t i = 0; i < batch.size(); ++i) {
+         batch.set_embd_state(i, { zeros.data(), 1, zeros.size() });
+     }
+@@ -1541,7 +1545,7 @@ common_init_result_ptr common_init_from_params(common_params & params, bool mode
+             tmp.resize(std::min(tmp.size(), (size_t) params.n_batch));
+             common_batch batch = common_batch_get_one(lctx, tmp);
+             std::vector<float> zeros;
+-            common_batch_set_zero_state(batch, model, zeros);
++            common_batch_set_zero_state(batch, zeros);
+             llama_process(lctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+         }
+         llama_memory_clear(llama_get_memory(lctx), true);
+@@ -1610,7 +1614,7 @@ common_context_seq_rm_type common_context_can_seq_rm(llama_context * ctx) {
+     {
+         common_batch batch = common_batch_get_one(ctx, tmp);
+         std::vector<float> zeros;
+-        common_batch_set_zero_state(batch, llama_get_model(ctx), zeros);
++        common_batch_set_zero_state(batch, zeros);
+         ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+     }
+     if (ret != 0) {
+diff --git a/include/llama.h b/include/llama.h
+index 0de6dde..7d3f955 100644
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -1021,6 +1021,8 @@ extern "C" {
+     };
+ 
+     LLAMA_API struct llama_batch_ext * llama_batch_ext_init (struct llama_context * ctx);
++    // Number of float elements in a token's state input (zero for a stateless batch).
++    LLAMA_API size_t llama_batch_ext_state_width(const struct llama_batch_ext * batch);
+     LLAMA_API void                     llama_batch_ext_free (struct llama_batch_ext * batch);
+     LLAMA_API void                     llama_batch_ext_clear(struct llama_batch_ext * batch);
+ 
+diff --git a/src/llama-batch.cpp b/src/llama-batch.cpp
+index 0dae7ba..887e53d 100644
+--- a/src/llama-batch.cpp
++++ b/src/llama-batch.cpp
+@@ -1455,6 +1455,10 @@ bool llama_batch_ext::set_decision_group(int32_t idx, int32_t group) {
+ 
+ // llama_batch_ext C API
+ 
++size_t llama_batch_ext_state_width(const llama_batch_ext * batch) {
++    return batch->n_embd_state;
++}
++
+ llama_batch_ext * llama_batch_ext_init(llama_context * ctx) {
+     return new llama_batch_ext(ctx);
+ }
