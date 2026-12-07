@@ -45,6 +45,7 @@ e8e2984485b2bded2ef054ccce04fccb7e23c91583b8d42c1fcb247543f59296  studies/02-ink
 b588be1305a8fc4b17cbc171bcc3e855da281f195ccfdb7e484f3ae100876086  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/inkling-assembly-model.json
 c11ec026213175208446728bd53a1ca37201e7a5ae183bba54a8f600f7d1de9d  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/local-llm.command
 d1857560dad239be51c4819c34f21dbafaeb86873eebb22a827723b3d3528f1c  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/register_local_stack.py
+a6371c8ebd0c57681bb2a5b1db387b934dcabc1437539a4f490b40dbe23f4762  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/retirement-receipt.json
 ac6d7ec095d5a31557c8f3b5448dba0ec1d3774a5135d5035e44290d39ab261d  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/stack_controller.py
 19a8017f19c2ce12bb67d1db240aa939136f6efdb3493879c9da5d0a8fee6790  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/test_deployment_profiles.py
 77b0c0a9a21d028f7f65a6198be450a11d5c51699c53561b4102c4286930094e  studies/02-inkling-mini-splash-dflash2/retired-deployment-snapshot/test_inkling_deployment.py
@@ -86,6 +87,7 @@ c7e507371d8390b11c73f5ba09dc6f77a191142270fabd87cd21359f89c74c23  studies/04-def
 0ff9003146a59d2160d2e81eb8a4b0bfd9668619f777f9ec69627a71b4a052b9  studies/04-definitive-qwen4-splash-frontier/results/inkling-177-tail-effort.json
 f9b99f0225524220c6d986d75e2939495248da01f72fad991507891e31e13f4b  studies/04-definitive-qwen4-splash-frontier/results/inkling-177-wauto-all.json
 3d1c670dc3b4f43633a3099bdf9065251af488afd487d4e438b7aecef16b6524  studies/04-definitive-qwen4-splash-frontier/results/inkling-177-wauto-auto.json
+9e9702519f7b671f6cf8d27d75fc83ff148755b10fed6fdb49de538518bbfd3e  studies/04-definitive-qwen4-splash-frontier/results/live-production-verification.json
 f8942b2bec9c0b949971a99bd32fe95f40a4182f91301e7f1c80d315f8fa5376  studies/04-definitive-qwen4-splash-frontier/results/qwen36-35b-a3b-177-wauto.json
 5aed5e9f6180ce53c4530b5b6878dd12f5af792e48bf1f6877d9eb513d4c1ee5  studies/04-definitive-qwen4-splash-frontier/results/qwen36-35b-a3b-177-woriginal.json
 15bc080a851bb9bc2a59ded2b462d77f274ced7190e1c4b26af85232c2baa898  studies/04-definitive-qwen4-splash-frontier/results/qwen4-frontier-ttc-acceptance.json

@@ -1,0 +1,59 @@
+{
+  "retired_at_utc": "2026-12-07T00:46:39Z",
+  "verified_publications_before_deletion": {
+    "github_repo": "https://github.com/chengyixu/inkling2-to-qwen4-splash-m4max-eval",
+    "github_commit": "2f77b010a172015b24267378f9db5e1e8e8544a7",
+    "hf_dataset": "https://huggingface.co/datasets/ChengyiX/inkling2-to-qwen4-splash-m4max-eval",
+    "hf_commit": "99e4a388391a4405516ddee5bf8618ebfbec2554"
+  },
+  "retired_artifact_digests": {
+    "candidates/inkling-mini-atomic-q4/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf": {
+      "bytes": 16525559776,
+      "sha256": "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f"
+    },
+    "candidates/inkling-mini-atomic-q4/mmproj-Inkling-2-Mini-Uncensored-F16.gguf": {
+      "bytes": 639348448,
+      "sha256": "5a72e0b6e2bef13c3f455f4edb85df0c752b92ff76ab46af879eae088163efe6"
+    },
+    "research/inkling-mini-accel/draft/incoai--Inkling-2-Mini-DFlash2/model.safetensors": {
+      "bytes": 989975616,
+      "sha256": "217980ab00d116693fa5946df7bbfd967caf5fac1f529afd541fbd470ddb54ee"
+    },
+    "research/inkling-mini-accel/runtime/splash-1.7.3/engine/splash": {
+      "bytes": 5170856,
+      "sha256": "06c55c7c3b2a615712825e5cc641161b3ad82e66b86217e03c160318b1d08f9b"
+    }
+  },
+  "removed_directories": [
+    {
+      "path": "candidates/inkling-mini-atomic-q4",
+      "bytes_freed": 17164910954
+    },
+    {
+      "path": "research/inkling-mini-accel/draft",
+      "bytes_freed": 990280725
+    },
+    {
+      "path": "research/inkling-mini-accel/runtime",
+      "bytes_freed": 489950701
+    },
+    {
+      "path": "research/inkling-mini-accel/splash-models",
+      "bytes_freed": 22046091
+    },
+    {
+      "path": "research/inkling-mini-metal/runtime",
+      "bytes_freed": 855336211
+    },
+    {
+      "path": "research/definitive-local-stack-20261206/runtime",
+      "bytes_freed": 389852356
+    },
+    {
+      "path": "research/definitive-local-stack-20261206/splash-models-177",
+      "bytes_freed": 21124219
+    }
+  ],
+  "total_bytes_freed": 19933501257,
+  "total_gib_freed": 18.565
+}

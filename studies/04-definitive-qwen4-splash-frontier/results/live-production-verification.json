@@ -1,0 +1,69 @@
+{
+  "security": {
+    "unauth_status": 401,
+    "spoofed_host_status": 403,
+    "secret_in_ps_ef": false,
+    "secret_in_plist": false,
+    "loopback_only_bind": true
+  },
+  "models_endpoint": {
+    "id": "qwen4-uncensored",
+    "context_length": 262144,
+    "max_model_len": 262144,
+    "vision": true,
+    "input_modalities": [
+      "text",
+      "image",
+      "pdf"
+    ],
+    "reasoning": {
+      "thinks": false,
+      "efforts": [
+        "low",
+        "high",
+        "xhigh"
+      ],
+      "default": null
+    }
+  },
+  "default_direct_mode": {
+    "content": "42",
+    "reasoning_tokens": 0,
+    "wall_s": 0.096,
+    "decode_tps": 60.63
+  },
+  "budgeted_thinking_mode": {
+    "content": "1591",
+    "reasoning_tokens": 50,
+    "wall_s": 0.273,
+    "decode_tps": 282.09
+  },
+  "tool_roundtrip": {
+    "passed": true,
+    "t1_wall_s": 0.236,
+    "t2_wall_s": 0.048,
+    "answer": "58"
+  },
+  "vision_png": {
+    "passed": true,
+    "answer": "529",
+    "wall_s": 0.216
+  },
+  "multi_dialect": {
+    "openai_responses": true,
+    "anthropic_messages": true
+  },
+  "persistent_ssd_cache_across_restart": {
+    "passed": true,
+    "prompt_tokens": 2513,
+    "restored_cached_tokens": 2496,
+    "post_restart_wall_s": 0.139
+  },
+  "magpie_gateway_live": {
+    "passed": true,
+    "route": "qwen4-local/qwen4-uncensored",
+    "response": "MAGPIE_QWEN4_LIVE",
+    "wall_s": 0.17,
+    "decode_tps": 144.1
+  }
+}
