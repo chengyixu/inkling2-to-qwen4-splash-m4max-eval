@@ -117,3 +117,12 @@ Every study conducted in this project prior to retiring Inkling weights is archi
 - `studies/03-looped-llm-replication/` — Statistical audit of `Looped-Qwen4-35B-A3B` LiveCodeBench v6 variance, SQL token-ceiling truncation replication, and AtomicChat MLX shard layout analysis.
 - `studies/04-definitive-qwen4-splash-frontier/` — Custom `Splash 1.7.7-frontier` source patches (`PR #1000`, `PR #1005`, `PR #997`), `Strata 0.1.73` evaluation, `qwen4-tail-effort.jinja` & `inkling-direct-tail.jinja`, hybrid SHA-256 weight reconstructor, and all M4 Max JSON results and figures.
 - `SHA256SUMS` — Cryptographic SHA-256 manifest of every published file.
+
+---
+
+## 5. Follow-Up Study & Production Succession (December 26, 2026)
+
+On December 26, 2026, following controlled `n = 3` M4 Max benchmarks against `Qwen4-35B-A3B-Uncensored-MLX-AD-4bit`, we migrated production on `127.0.0.1:7871` to **`AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF` (`Q4_K_M` + `mmproj-BF16`) + `meta-models/Muse-Glimmer-1.5-30B-INT4-assistant`** on **`Inco Splash 1.9.2`** (`--kv-format q4_gs32_zpf16`, `--thinking-token-budget 2800`, `glimmer15-tail-effort.jinja`). Full Qwen4 production retrospective, archived deployment snapshot, retirement receipt, and M4 Max comparative results:
+
+- **GitHub:** [chengyixu/qwen4-to-glimmer15-splash-m4max-eval](https://github.com/chengyixu/qwen4-to-glimmer15-splash-m4max-eval)
+- **Hugging Face Dataset:** [ChengyiX/qwen4-to-glimmer15-splash-m4max-eval](https://huggingface.co/datasets/ChengyiX/qwen4-to-glimmer15-splash-m4max-eval)
